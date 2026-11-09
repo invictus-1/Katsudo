@@ -1759,7 +1759,11 @@ fn main() {
             _ => {}
         }
     }
-    let mut builder = tauri::Builder::default();
+    // The window library asks Windows for raw keyboard and mouse input while one of our windows
+    // is focused, and Windows then stops calling this process's own low-level hooks: every key
+    // and click made in a Katsudō window went uncounted. We never read those events, so don't
+    // ask for them.
+    let mut builder = tauri::Builder::default().device_event_filter(tauri::DeviceEventFilter::Always);
     // One copy per database: a second launch (or a second autostart) focuses the running
     // copy instead of starting another tracker on the same file. A copy pointed at its own
     // folder with KATSUDO_DATA_DIR (portable or test use) runs on its own. Must come first.
