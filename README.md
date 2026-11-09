@@ -38,13 +38,15 @@ Each import shows what it found first, backs up Katsudō, runs in one transactio
 | ![Compare periods](docs/screenshots/compare.png) | **Compare periods.** This week vs last, this month vs a year ago, or any two ranges: totals or per day, day by day, hour of day, apps and sites. |
 | ![Command palette](docs/screenshots/palette.png) | **Ctrl K everything.** Jump anywhere, switch era, or search every app, window and site in your whole history, with total time, first and last seen and busiest days, in milliseconds. |
 | ![Flow](docs/screenshots/flow.png) | **Flow and tags.** Deep-work stretches found for you (one task, no long breaks or switching), with your best hours and longest sessions. Tag time by app, window or site with rules that re-tag your whole history in seconds; export to CSV. |
-| <img src="docs/screenshots/receipt.png" alt="Daily receipt" width="220"> | **Daily receipt.** Any day as a thermal-paper slip: itemised by app with keys per minute, departments from your tags, time in flow, input totals and a barcode that really scans. Print it (80 mm receipt printers too) or save it as an image. |
+| <img src="docs/screenshots/receipt.png" alt="Daily receipt" width="220"> | **Daily receipt.** Any day as a thermal-paper slip: itemised by app with keys per minute, departments from your tags, time in flow, input totals and a barcode that really scans. Print it (80 mm receipt printers too) or save it as an image. Switch to Week for the weekly statement: a line per day, the items of the week and how it compares with the week before. |
 | ![Timeline](docs/screenshots/timeline.png) | **Timeline.** Activity, apps, documents and keys per hour for any day, ManicTime style. |
 | ![Stream overlay](docs/screenshots/overlay.png) | **Stream overlay for OBS.** Keys per second and a key viewer with rising trails, in any era, from a local page. |
 
+**Goals and limits** are there if you want them, off until you turn them on in Settings: a daily target or cap for an app or a tag (at least 2 h of writing, at most 1 h of a game), a meter for each on Today, and a small note when one is reached.
+
 ## Sixteen eras (and a Mixtape)
 
-From 1645 to somewhere else. Every era is a full theme with its own type, art, animated welcome and kanji. Switching era plays a piece of the one you pick: a CRT power-off into Phosphor, a pixel dissolve into Arcade, a VHS tracking roll into Synthwave, a Windows 95 window zooming open into Beige Box. Animations are CSS-only, pause when the window is hidden and respect Windows reduced motion; Mixtape picks a different era each day.
+From 1645 to somewhere else. Every era is a full theme with its own type, art, animated welcome and kanji. Switching era plays a piece of the one you pick: a CRT power-off into Phosphor, a pixel dissolve into Arcade, a VHS tracking roll into Synthwave, a Windows 95 window zooming open into Beige Box. Animations are CSS-only, pause when the window is hidden and respect Windows reduced motion; Mixtape picks a different era each day, Shuffle a new one every time you open Katsudō, and Day and night keeps one era for the day and another for the night, changing by the clock.
 
 | 1977 Phosphor | 1984 Arcade | 1986 Synthwave |
 | --- | --- | --- |
@@ -100,7 +102,7 @@ Useful switches: `KATSUDO_DATA_DIR=<folder>` runs a separate copy on its own dat
 
 ## Roadmap
 
-The plan lives inside the app (Roadmap in the sidebar), where you can star what you want next. Everything on it shipped with 1.0: timeline and input tracking, imports from ManicTime, WhatPulse and your other PCs, flow detection, tags and rules, the year in review, compare, rhythm mode, the stream overlay, break nudges, the daily receipt, hand and finger balance, sixteen eras and more. Ideas are welcome as issues.
+The plan lives inside the app (Roadmap in the sidebar), where you can star what you want next. Everything on it shipped with 1.0: timeline and input tracking, imports from ManicTime, WhatPulse and your other PCs, flow detection, tags and rules, the year in review, compare, rhythm mode, the stream overlay, break nudges, the daily receipt, hand and finger balance, sixteen eras and more. 1.5 added goals and limits, the weekly statement and the Day and night era. Ideas are welcome as issues.
 
 ## Layout
 

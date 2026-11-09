@@ -11,7 +11,7 @@
 [data-theme="ukiyoe"] .kt-btn-primary { color: #fbf6ea; }
 .hero.hero-ukiyoe { background: linear-gradient(180deg, #ecdfc2 0%, #f3ebd9 62%); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
 .hero-ukiyoe .hero-live { background: color-mix(in srgb, #f3ebd9 86%, transparent); }
-.uk { position: absolute; inset: 0 clamp(250px, 17vw, 400px) 0 42%;
+.uk { position: absolute; inset: 0 var(--live-gap) 0 42%;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%); mask-image: linear-gradient(90deg, transparent, #000 18%); }
 .uk-print { position: absolute; inset: 0; width: 100%; height: 100%; }
 .uk-sun { fill: #c8402e; opacity: .92; }
@@ -51,7 +51,7 @@
 [data-theme="steampunk"] .sidebar { background: repeating-linear-gradient(90deg, #170d07 0 9px, #1b110a 9px 15px, #150c06 15px 22px); }
 [data-theme="steampunk"] .kt-btn-primary { background: linear-gradient(180deg, #f0cf86, #b8862e); border-color: #7a5220; color: #1a0f06; }
 .hero.hero-steampunk { background: radial-gradient(ellipse at 62% 30%, #3a2414 0%, #1d120a 55%, #120a05 100%); border-color: var(--line-strong); }
-.sp { position: absolute; inset: 0 clamp(250px, 17vw, 400px) 0 46%;
+.sp { position: absolute; inset: 0 var(--live-gap) 0 46%;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%); mask-image: linear-gradient(90deg, transparent, #000 14%); }
 .sp-machine { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sp-pipe { fill: url(#sp-pipe); }
@@ -85,7 +85,7 @@
 [data-theme="ramen"] .sidebar { background: linear-gradient(180deg, #3a1210 0, #2a0e0c 64px, var(--surface-000) 64px); }
 [data-theme="ramen"] .page-head h1::before { color: var(--rose-ink); }
 .hero.hero-ramen { background: radial-gradient(ellipse at 60% 40%, #3a2316 0%, #1b1310 55%, #0e0907 100%); border-color: var(--line); }
-.rm { position: absolute; inset: 0 clamp(250px, 17vw, 400px) 0 40%; }
+.rm { position: absolute; inset: 0 var(--live-gap) 0 40%; }
 .rm-noren { position: absolute; top: 0; left: 6%; right: 8%; display: flex; gap: 6px; padding-top: 10px; }
 .rm-rod { position: absolute; top: 4px; left: -12px; right: -12px; height: 9px; border-radius: 5px; background: linear-gradient(180deg, #8a5a32, #4a2c16); }
 .rm-panel { flex: 1; height: clamp(70px, 9vh, 120px); background: linear-gradient(180deg, #d93b30, #b42a22); border-radius: 0 0 3px 3px; transform-origin: top center;

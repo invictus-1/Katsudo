@@ -25,8 +25,15 @@ const METRES_PER_MILE: f64 = 1609.344;
 const MAX_SPREAD_SECS: i64 = 7 * 24 * 3600;
 const FIRST_PULSE_SPREAD_SECS: i64 = 24 * 3600;
 
+/// Where the API lives. Test builds can point it at a stand-in; a release build only ever
+/// talks to WhatPulse, so nothing in the environment can send your key somewhere else.
 fn base_url() -> String {
-    std::env::var("KATSUDO_WHATPULSE_API").unwrap_or_else(|_| "https://whatpulse.org/api/v1".into())
+    const REAL: &str = "https://whatpulse.org/api/v1";
+    if cfg!(debug_assertions) {
+        std::env::var("KATSUDO_WHATPULSE_API").unwrap_or_else(|_| REAL.into())
+    } else {
+        REAL.into()
+    }
 }
 
 // ---- API shapes (only the fields Katsudō uses) ---------------------------------------
@@ -214,12 +221,16 @@ fn fetch_computers(api: &Api, user: &str) -> Result<Vec<Computer>> {
     let mut by_id: HashMap<i64, Computer> = HashMap::new();
     for filter in ["", "?is_archived=1", "?is_archived=0"] {
         let mut url = Some(format!("{}/computers{filter}", user_url(user)));
+        let mut pages = 0;
         while let Some(u) = url {
             let page: ComputerPage = api.get(&u, None)?;
             for c in page.computers {
                 by_id.entry(c.id).or_insert(c);
             }
-            url = page.links.and_then(|l| l.next);
+            pages += 1;
+            // The key goes with every request: follow a next link only back to the API, and
+            // not forever.
+            url = page.links.and_then(|l| l.next).filter(|n| pages < 50 && n.starts_with(&format!("{}/", base_url())));
         }
     }
     let mut out: Vec<Computer> = by_id.into_values().collect();
@@ -259,8 +270,48 @@ pub struct AccountComputer {
     pub last_pulse: Option<String>,
     pub keys: i64,
     pub clicks: i64,
-    /// Suggested role: "this-pc" (the name matches this machine) or "other".
+    /// Suggested role: "this-pc" (the name matches this machine), the device of an imported
+    /// Katsudō PC with the same name, or "other".
     pub suggested: String,
+}
+
+/// Another PC whose own Katsudō history is here: a computer on the account may be that PC.
+#[derive(Serialize)]
+pub struct KnownPc {
+    pub device: String,
+    pub name: String,
+}
+
+/// The other PCs whose Katsudō history has been imported here.
+pub fn known_pcs(conn: &Connection) -> Result<Vec<KnownPc>> {
+    let rows: Vec<(String, String)> = conn
+        .prepare("SELECT device, MIN(label) FROM source WHERE device LIKE 'pc:%' AND kind = ?1 GROUP BY device ORDER BY MIN(label)")?
+        .query_map([super::katsudo::KIND], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows.into_iter().map(|(device, label)| KnownPc { device, name: label.split(" · ").next().unwrap_or(&label).to_string() }).collect())
+}
+
+/// An account only knows when each pulse was sent, so it is the coarsest history a PC can
+/// have: it fills the days nothing else on that PC covers. After another import brings fuller
+/// history for a PC, the account's rows for the days both cover go, so no day counts twice.
+/// Returns how many days gave way.
+pub fn yield_days(tx: &Connection) -> Result<i64> {
+    let both: Vec<(i64, String)> = tx
+        .prepare(
+            "SELECT DISTINCT a.source, a.day FROM input_hour a JOIN source sa ON sa.id = a.source
+             WHERE sa.kind = ?1 AND EXISTS (
+               SELECT 1 FROM input_hour b JOIN source sb ON sb.id = b.source
+               WHERE b.day = a.day AND sb.kind <> ?1 AND sb.device = sa.device)",
+        )?
+        .query_map([KIND], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for table in ["input_hour", "net_hour", "uptime_hour"] {
+        let mut del = tx.prepare(&format!("DELETE FROM {table} WHERE source = ?1 AND day = ?2"))?;
+        for (source, day) in &both {
+            del.execute(params![source, day])?;
+        }
+    }
+    Ok(both.len() as i64)
 }
 
 #[derive(Serialize)]
@@ -271,6 +322,8 @@ pub struct AccountScan {
     pub pulses: i64,
     pub stats: Vec<Stat>,
     pub computers: Vec<AccountComputer>,
+    /// Other PCs whose Katsudō history is already here.
+    pub pcs: Vec<KnownPc>,
     pub previous_import: Option<i64>,
 }
 
@@ -279,10 +332,17 @@ pub fn scan(ours: &Connection, user: &str, token: &str) -> Result<AccountScan> {
     let u: UserEnvelope = api.get(&user_url(user), None)?;
     let u = u.user;
     let host = std::env::var("COMPUTERNAME").unwrap_or_default().to_lowercase();
+    let pcs = known_pcs(ours)?;
     let computers = fetch_computers(&api, user)?
         .into_iter()
         .map(|c| AccountComputer {
-            suggested: if !host.is_empty() && c.name.to_lowercase() == host { THIS_PC.into() } else { "other".into() },
+            suggested: if !host.is_empty() && c.name.to_lowercase() == host {
+                THIS_PC.into()
+            } else if let Some(pc) = pcs.iter().find(|p| p.name.to_lowercase() == c.name.to_lowercase()) {
+                pc.device.clone()
+            } else {
+                "other".into()
+            },
             id: c.id,
             os: c.os,
             archived: c.is_archived.unwrap_or(false),
@@ -307,6 +367,7 @@ pub fn scan(ours: &Connection, user: &str, token: &str) -> Result<AccountScan> {
         pulses: u.pulses.unwrap_or(0),
         stats,
         computers,
+        pcs,
         previous_import: super::previous_import(ours, KIND),
     })
 }
@@ -317,7 +378,7 @@ pub fn scan(ours: &Connection, user: &str, token: &str) -> Result<AccountScan> {
 pub struct Choice {
     pub computer_id: i64,
     pub name: String,
-    /// "this-pc", "other" or "skip".
+    /// "this-pc", the device of an imported Katsudō PC ("pc:…"), "other" or "skip".
     pub role: String,
 }
 
@@ -605,11 +666,21 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
         tx.execute("DELETE FROM source WHERE id = ?1", [id])?;
     }
 
-    // Days this PC already has input for: a "this PC" computer only fills the gaps.
-    let this_pc_days: HashSet<String> = tx
-        .prepare("SELECT DISTINCT day FROM input_hour WHERE source IN (SELECT id FROM source WHERE device = ?1)")?
-        .query_map([THIS_PC], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    // Days a PC already has input for: a computer that is this PC, or a PC whose own Katsudō
+    // history is here, only fills the gaps.
+    let known: HashSet<String> = known_pcs(&tx)?.into_iter().map(|p| p.device).collect();
+    let same_pc = |role: &str| role == THIS_PC || known.contains(role);
+    let mut have_days: HashMap<String, HashSet<String>> = HashMap::new();
+    for choice in chosen.iter().filter(|c| same_pc(&c.role)) {
+        if !have_days.contains_key(&choice.role) {
+            let days = tx
+                .prepare("SELECT DISTINCT day FROM input_hour WHERE source IN (SELECT id FROM source WHERE device = ?1)")?
+                .query_map([&choice.role], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            have_days.insert(choice.role.clone(), days);
+        }
+    }
+    let none = HashSet::new();
 
     let mut summary_keys = 0i64;
     let mut summary_undated = 0i64;
@@ -617,8 +688,8 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
     let mut summary_days: HashSet<String> = HashSet::new();
     let mut skipped_days = 0usize;
     for (i, choice) in chosen.iter().enumerate() {
-        let this_pc = choice.role == THIS_PC;
-        let device = if this_pc { THIS_PC.to_string() } else { format!("whatpulse:{}", choice.computer_id) };
+        let device = if same_pc(&choice.role) { choice.role.clone() } else { format!("whatpulse:{}", choice.computer_id) };
+        let already = have_days.get(&device).unwrap_or(&none);
         tx.execute(
             "INSERT INTO source (kind, label, path, created_at, device) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![KIND, format!("WhatPulse · {}", choice.name), format!("whatpulse.org/{}", user.trim()), db::now_secs(), device],
@@ -660,7 +731,7 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
             cum.add_scaled(a, 1.0);
             let (k, c, s) = (take(0, cum.keys), take(1, cum.clicks), take(2, cum.scrolls));
             let (dn, upl, ms) = (take(3, cum.down), take(4, cum.up), take(5, cum.uptime_ms));
-            if this_pc && this_pc_days.contains(day) {
+            if already.contains(day) {
                 skipped.insert(day);
                 pc_skipped_keys += k;
                 continue;

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
-import { api } from './api';
+import { api, reportError } from './api';
 import { Button, Icon, NavItem, StatusBar } from './ds/katsudo';
 import type { IconName } from './ds/katsudo';
-import { bytesText, dateTime, todayIso, useData } from './lib';
+import { bytesText, dateTime, shiftDay, todayIso, useData } from './lib';
 import { LiveProvider, useLive } from './live';
-import { applyMotion, applyScale, applyTheme, reshuffle, resolveTheme, THEMES, type ThemeId } from './themes/themes';
+import { applyMotion, applyScale, applyTheme, DAY_NIGHT, reshuffle, resolveTheme, setDayNight, THEMES, type DayNight, type ThemeId } from './themes/themes';
 import { Welcome } from './themes/Welcome';
 import { transitionEra } from './themes/transitions';
 import { Today } from './views/Today';
@@ -53,6 +53,8 @@ export interface Appearance {
   scale: number;
   motion: boolean;
   welcome: boolean;
+  /** The two eras of "Day and night", and when each begins. */
+  clock: DayNight;
 }
 
 export function App() {
@@ -63,8 +65,12 @@ export function App() {
 
   useEffect(() => {
     api.settings().then(
-      (s) => setAppearance({ theme: s.theme, scale: s.ui_scale, motion: s.motion, welcome: s.welcome }),
-      () => setAppearance({ theme: 'dark', scale: 100, motion: true, welcome: true }),
+      (s) => {
+        const clock = { day: s.theme_day, night: s.theme_night, dayAt: s.day_at, nightAt: s.night_at };
+        setDayNight(clock);
+        setAppearance({ theme: s.theme, scale: s.ui_scale, motion: s.motion, welcome: s.welcome, clock });
+      },
+      () => setAppearance({ theme: 'dark', scale: 100, motion: true, welcome: true, clock: DAY_NIGHT }),
     );
     // Pause every animation while the window is hidden in the tray.
     const vis = () => document.documentElement.classList.toggle('is-hidden', document.hidden);
@@ -97,11 +103,29 @@ export function App() {
     applyMotion(appearance.motion);
   }, [appearance, shuffles]);
 
+  // Day and night: when the clock passes one of its two times, the other era comes in.
+  const byClock = appearance?.theme === 'daynight';
+  useEffect(() => {
+    if (!byClock) return;
+    const id = window.setInterval(() => {
+      const from = document.documentElement.getAttribute('data-theme') ?? '';
+      const to = resolveTheme('daynight');
+      if (from === to) return;
+      transitionEra(from, to, latest.current?.motion ?? true, () => {
+        applyTheme('daynight');
+        flushSync(() => setShuffles((n) => n + 1));
+      });
+    }, 20_000);
+    return () => window.clearInterval(id);
+  }, [byClock]);
+
   // A new era plays its transition: the update has to land in the DOM before the browser
   // captures the new look, so render synchronously and set the era straight away.
   const changeAppearance = (next: Appearance) => {
-    if (!appearance || next.theme === appearance.theme) return setAppearance(next);
-    transitionEra(appearance.theme, next.theme, next.motion, () => {
+    const from = appearance ? resolveTheme(appearance.theme) : null;
+    setDayNight(next.clock);
+    if (!from || resolveTheme(next.theme) === from) return setAppearance(next);
+    transitionEra(from, next.theme, next.motion, () => {
       applyTheme(next.theme);
       flushSync(() => setAppearance(next));
     });
@@ -116,9 +140,53 @@ export function App() {
   );
 }
 
+/** Things that didn't save, said out loud above the status bar until dismissed. */
+function Notices() {
+  const [notes, setNotes] = useState<{ id: number; text: string }[]>([]);
+  useEffect(() => {
+    let next = 0;
+    const on = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      // The same failure again (a switch flicked twice) is one note, not a pile.
+      setNotes((n) => [...n.filter((x) => x.text !== text).slice(-2), { id: ++next, text }]);
+    };
+    window.addEventListener('katsudo-error', on);
+    return () => window.removeEventListener('katsudo-error', on);
+  }, []);
+  if (!notes.length) return null;
+  return (
+    <div className="notices" role="alert">
+      {notes.map((n) => (
+        <div key={n.id} className="notice">
+          <Icon name="alert" />
+          <span className="text-body notice-text">{n.text}</span>
+          <Button size="sm" variant="ghost" onClick={() => setNotes((all) => all.filter((x) => x.id !== n.id))}>Dismiss</Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type StatusItems = NonNullable<React.ComponentProps<typeof StatusBar>['items']>;
+
+/** The status bar. The only part of the shell that follows the live counters, so the pages
+ *  aren't drawn again ten times a second for one number down here. */
+function LiveStatus({ tracking, items, right }: { tracking: boolean; items: StatusItems; right: string }) {
+  const { live } = useLive();
+  return (
+    <StatusBar
+      tracking={tracking}
+      items={[...(live && live.kps > 0 ? [{ icon: 'keyboard' as const, label: `${live.kps} keys/s` }] : []), ...items]}
+      right={right}
+    />
+  );
+}
+
 function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppearance: (a: Appearance) => void }) {
   const [view, setViewState] = useState<View>('today');
   const [timelineDay, setTimelineDay] = useState<string | null>(null);
+  // Counts openings, so asking for the day already showing still goes back to it.
+  const [timelineOpened, setTimelineOpened] = useState(0);
   const [palette, setPalette] = useState(false);
   const setView = (v: View) => {
     if (v === 'timeline') setTimelineDay(null);
@@ -126,10 +194,10 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
   };
   const openDay = (day: string) => {
     setTimelineDay(day);
+    setTimelineOpened((n) => n + 1);
     setViewState('timeline');
   };
   const status = useData(api.status, [], 5000);
-  const { live } = useLive();
   const s = status.data;
   const theme: ThemeId = resolveTheme(appearance.theme);
 
@@ -140,7 +208,9 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
         setPalette((p) => !p);
         return;
       }
-      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.altKey || e.metaKey) return;
+      const el = e.target as HTMLElement | null;
+      const typing = !!el?.closest?.('input, textarea, select, [contenteditable="true"]');
+      if (typing || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('[aria-modal="true"]')) return;
       const hit = NAV.find((n) => n.kbd === e.key);
       if (hit) setView(hit.id);
     };
@@ -149,8 +219,11 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
   }, []);
 
   const togglePause = async () => {
-    await api.setPaused(s?.tracking ? 60 : null);
-    status.reload();
+    try {
+      await api.setPaused(s?.tracking === false ? null : 60);
+    } finally {
+      status.reload();
+    }
   };
 
   const setEra = (theme: string) => {
@@ -165,8 +238,10 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
       id: 'pause', icon: s?.tracking === false ? 'play' : 'pause', run: togglePause, keywords: 'tracking stop resume',
       label: s?.tracking === false ? 'Resume tracking' : 'Pause tracking for 1 hour',
     },
-    { id: 'backup', icon: 'backup', label: 'Back up now', keywords: 'backup save snapshot', run: () => { api.backupNow().then(status.reload); } },
+    { id: 'backup', icon: 'backup', label: 'Back up now', keywords: 'backup save snapshot', run: () => { api.backupNow().then(status.reload, (e) => reportError('The backup failed.', e)); } },
     { id: 'receipt-today', icon: 'export', label: "Today's receipt", keywords: 'receipt print slip summary day', run: () => openReceipt(todayIso()) },
+    { id: 'receipt-week', icon: 'export', label: "This week's receipt", keywords: 'receipt print slip summary week weekly statement', run: () => openReceipt(todayIso(), true) },
+    { id: 'receipt-last-week', icon: 'export', label: "Last week's receipt", keywords: 'receipt print slip summary week weekly statement', run: () => openReceipt(shiftDay(todayIso(), -7), true) },
     { id: 'receipt-yesterday', icon: 'export', label: "Yesterday's receipt", keywords: 'receipt print slip summary day', run: () => {
       const d = new Date(); d.setDate(d.getDate() - 1);
       openReceipt(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
@@ -180,6 +255,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
     })),
     { id: 'era-mixtape', icon: 'star', label: 'Era: Mixtape', hint: 'a different era each day', keywords: 'theme look random daily', run: () => setEra('mixtape') },
     { id: 'era-shuffle', icon: 'star', label: 'Era: Shuffle', hint: 'a new era every time you open Katsudō', keywords: 'theme look random cycle shuffle', run: () => setEra('shuffle') },
+    { id: 'era-daynight', icon: 'star', label: 'Era: Day and night', hint: 'one era by day, another by night', keywords: 'theme look clock time schedule auto light dark sunrise sunset evening morning', run: () => setEra('daynight') },
     {
       id: 'motion', icon: 'play', label: appearance.motion ? 'Turn animations off' : 'Turn animations on', keywords: 'motion reduce',
       run: () => { onAppearance({ ...appearance, motion: !appearance.motion }); api.setSetting('motion', String(!appearance.motion)); },
@@ -220,7 +296,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} onDay={openDay} />}
       <main id="main" tabIndex={-1} className="main" style={{ ['--page-kanji' as string]: `"${PAGE_KANJI[view] ?? ''}"` }}>
         {view === 'today' && <Today theme={theme} bootedAt={s?.booted_at ?? null} />}
-        {view === 'timeline' && <TimelineView key={timelineDay ?? 'today'} initialDay={timelineDay ?? undefined} />}
+        {view === 'timeline' && <TimelineView key={`${timelineDay ?? 'today'}-${timelineOpened}`} initialDay={timelineDay ?? undefined} />}
         {view === 'apps' && <Applications firstDay={s?.first_day ?? null} />}
         {view === 'input' && <InputView firstDay={s?.first_day ?? null} undated={s?.undated ?? null} />}
         {view === 'rhythm' && <Rhythm />}
@@ -235,11 +311,11 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
         {view === 'settings' &&<SettingsView status={s} appearance={appearance} onAppearance={onAppearance} />}
       </main>
       <ReceiptDialog firstDay={s?.first_day ?? null} />
+      <Notices />
       <div className="statusbar">
-        <StatusBar
+        <LiveStatus
           tracking={s?.tracking !== false}
           items={[
-            ...(live && live.kps > 0 ? [{ icon: 'keyboard' as const, label: `${live.kps} keys/s` }] : []),
             ...(s?.app_name && s.tracking ? [{ icon: 'apps' as const, label: s.app_name }] : []),
             { icon: 'database', label: `katsudo.db · ${s ? bytesText(s.db_bytes) : '…'}` },
             {

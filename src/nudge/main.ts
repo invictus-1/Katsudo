@@ -1,5 +1,5 @@
-// The break nudge: a small window above the tray, in the era Katsudō is showing. It never takes
-// focus, and closes itself if ignored (no repeat until you've had a break).
+// The note above the tray, in the era Katsudō is showing: a break nudge, or a goal or limit reached.
+// It never takes focus, and closes itself if ignored.
 import { invoke } from '@tauri-apps/api/core';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/600.css';
@@ -30,7 +30,7 @@ import '../ds/katsudo.css';
 import '../themes/themes.css';
 import './nudge.css';
 
-interface Nudge { secs: number; kpm: number; heavy: boolean; era: string }
+interface Nudge { kind: string; name: string; minutes: number; secs: number; kpm: number; heavy: boolean; era: string }
 const AUTO_CLOSE_MS = 45_000;
 
 const duration = (s: number) => {
@@ -38,22 +38,45 @@ const duration = (s: number) => {
   const m = Math.floor((s % 3600) / 60);
   return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m} min`;
 };
+/** A goal's length in words: "45 min", "2 h", "1 h 30 min". */
+const span = (minutes: number) => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
+};
+// App and tag names are the user's own text; they go into the page as text, never as markup.
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const respond = (action: string) => invoke('nudge_respond', { action });
+
+/** Title, line under it, and the buttons (action, label), most likely first. */
+function words(n: Nudge): [string, string, [string, string][]] {
+  if (n.kind === 'goal') {
+    return [`Goal reached: ${span(n.minutes)} of ${esc(n.name)}.`, `That's today's target, with ${duration(n.secs)} on the clock.`, [['ok', 'Nice']]];
+  }
+  if (n.kind === 'limit') {
+    return [`That's your ${span(n.minutes)} of ${esc(n.name)} for today.`, `The limit you set. ${duration(n.secs)} so far.`, [['ok', 'Got it']]];
+  }
+  return [
+    `You've been at it for ${duration(n.secs)}.`,
+    n.heavy ? `Lots of typing, too: ${n.kpm} keys a minute. Rest your hands for a few minutes?` : 'Stand up, stretch, look at something far away?',
+    [['break', 'Taking one'], ['snooze', 'Snooze 30 min'], ['today', 'Not today']],
+  ];
+}
 
 async function main() {
   const n = await invoke<Nudge | null>('get_nudge');
   if (!n) return respond('ignored');
   document.documentElement.setAttribute('data-theme', n.era || 'dark');
   const root = document.getElementById('nudge')!;
+  const [title, sub, buttons] = words(n);
+  const style = ['kt-btn-primary', '', 'kt-btn-ghost'];
   root.innerHTML = `
     <span class="nudge-seal" aria-hidden="true"><span>活</span><span>動</span></span>
     <div class="nudge-text">
-      <div id="nudge-title" class="nudge-title">You've been at it for ${duration(n.secs)}.</div>
-      <div class="nudge-sub">${n.heavy ? `Lots of typing, too: ${n.kpm} keys a minute. Rest your hands for a few minutes?` : 'Stand up, stretch, look at something far away?'}</div>
+      <div id="nudge-title" class="nudge-title">${title}</div>
+      <div class="nudge-sub">${sub}</div>
       <div class="nudge-actions">
-        <button class="kt-btn kt-btn-primary kt-btn-sm" data-a="break">Taking one</button>
-        <button class="kt-btn kt-btn-sm" data-a="snooze">Snooze 30 min</button>
-        <button class="kt-btn kt-btn-ghost kt-btn-sm" data-a="today">Not today</button>
+        ${buttons.map(([a, label], i) => `<button class="kt-btn ${style[i]} kt-btn-sm" data-a="${a}">${label}</button>`).join('')}
       </div>
     </div>
     <div class="nudge-timer" aria-hidden="true"></div>`;

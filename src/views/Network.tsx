@@ -50,7 +50,8 @@ export function Network({ firstDay, undated }: { firstDay: string | null; undate
           data={spark((d) => d.uptime_ms)} />
         <StatTile label={`Per day · ${rangeLabel}`} icon="network" tone="sky"
           {...(() => {
-            const [v, u] = bytes(days.length ? sum((d) => d.download + d.upload) / days.length : 0);
+            // Dated days only: lifetime totals with no dates have no days to be spread over.
+            const [v, u] = bytes(days.length ? days.reduce((s, d) => s + d.download + d.upload, 0) / days.length : 0);
             return { value: v, unit: u };
           })()} />
       </div>

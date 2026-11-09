@@ -74,6 +74,11 @@ export interface Pc { device: string; name: string; first_day: string | null; la
 export interface Pcs { this: Pc; others: Pc[]; sync_dir: string | null; last_sync: number | null }
 export interface AppKeys { app_id: number; name: string; total: number; keys: Record<string, number> }
 export interface RangeView { days: DaySummary[]; apps: AppTotal[] }
+/** A daily target ("goal": at least) or cap ("limit": at most) for an app or a tag. */
+export interface Goal { id: number; kind: 'app' | 'tag'; target: number; mode: 'goal' | 'limit'; minutes: number }
+/** A goal with its day so far. The name is empty when the app or tag is gone; the color is a tag's. */
+export interface GoalProgress extends Goal { name: string; color: string; seconds: number }
+export interface GoalsView { on: boolean; goals: GoalProgress[] }
 export interface Stat { label: string; value: string }
 export interface SourceInfo { id: number; kind: string; label: string; path: string | null; created_at: number; summary: Stat[] | null }
 export interface BackupInfo { file: string; created_at: number; size: number; verified: boolean; kind: string; note: string | null }
@@ -223,6 +228,17 @@ export interface Settings {
   break_minutes: number;
   /** Write-only: JSON list of flow tasks that don't count (the Flow page reads them from its report). */
   flow_skip?: string;
+  /** Goals and limits: off by default. */
+  goals_on: boolean;
+  /** A note above the tray when one is reached. */
+  goal_notes: boolean;
+  /** JSON: Goal[]. */
+  goals: string;
+  /** The "Day and night" era: the two eras, and when each begins ("HH:MM"). */
+  theme_day: string;
+  theme_night: string;
+  day_at: string;
+  night_at: string;
 }
 export interface Live { keys_today: number; clicks_today: number; kps: number; peak_kps: number }
 export interface ScanResult {
@@ -248,7 +264,8 @@ export interface AccountComputer {
   last_pulse: string | null;
   keys: number;
   clicks: number;
-  suggested: 'this-pc' | 'other';
+  /** 'this-pc', the device of an imported Katsudō PC ('pc:…'), or 'other'. */
+  suggested: string;
 }
 export interface AccountScan {
   username: string;
@@ -257,9 +274,22 @@ export interface AccountScan {
   pulses: number;
   stats: Stat[];
   computers: AccountComputer[];
+  /** Other PCs whose Katsudō history is already here: a computer may be one of them. */
+  pcs: { device: string; name: string }[];
   previous_import: number | null;
 }
-export type AccountRole = 'this-pc' | 'other' | 'skip';
+/** 'this-pc', 'other', 'skip', or the device of an imported Katsudō PC ('pc:…'). */
+export type AccountRole = string;
+
+/** Something the user changed didn't take: say so, wherever it was changed. The shell shows it. */
+export function reportError(what: string, e: unknown) {
+  window.dispatchEvent(new CustomEvent<string>('katsudo-error', { detail: `${what} ${String(e)}` }));
+}
+/** A write the caller may not wait for: a failure is shown instead of vanishing. */
+function saving<T>(what: string, p: Promise<T>): Promise<T> {
+  p.catch((e) => reportError(what, e));
+  return p;
+}
 
 export const api = {
   day: (day: string) => invoke<DayView>('get_day', { day }),
@@ -291,18 +321,22 @@ export const api = {
   setOverlayEra: (era: string) => invoke<void>('set_overlay_era', { era }),
   rhythmSeries: (id: number) => invoke<number[]>('get_rhythm_series', { id }),
   rhythmLive: () => invoke<RhythmLive | null>('get_rhythm_live'),
-  setRhythmGame: (key: string, game: boolean) => invoke<void>('set_rhythm_game', { key, game }),
+  setRhythmGame: (key: string, game: boolean) => saving('That change wasn’t saved.', invoke<void>('set_rhythm_game', { key, game })),
   status: () => invoke<Status>('get_status'),
   live: () => invoke<Live>('get_live'),
-  setPaused: (minutes: number | null) => invoke<void>('set_paused', { minutes }),
+  setPaused: (minutes: number | null) => saving('Tracking couldn’t be paused or resumed.', invoke<void>('set_paused', { minutes })),
   settings: () => invoke<Settings>('get_settings'),
-  setSetting: (key: keyof Settings, value: string) => invoke<void>('set_setting', { key, value }),
+  /** `quiet`: the caller shows a failure itself. */
+  setSetting: (key: keyof Settings, value: string, quiet = false) =>
+    quiet ? invoke<void>('set_setting', { key, value }) : saving('That setting wasn’t saved.', invoke<void>('set_setting', { key, value })),
   autostart: () => invoke<boolean>('get_autostart'),
-  setAutostart: (enabled: boolean) => invoke<void>('set_autostart', { enabled }),
+  setAutostart: (enabled: boolean) => saving('Windows didn’t take that change.', invoke<void>('set_autostart', { enabled })),
   admin: () => invoke<{ wanted: boolean; elevated: boolean }>('get_admin'),
   setAdmin: (enabled: boolean) => invoke<boolean>('set_admin', { enabled }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
-  nudgePreview: () => invoke<void>('nudge_preview'),
+  nudgePreview: () => saving('The nudge couldn’t be shown.', invoke<void>('nudge_preview')),
+  goals: (day: string) => invoke<GoalsView>('get_goals', { day }),
+  goalPreview: () => saving('The note couldn’t be shown.', invoke<void>('goal_preview')),
   detect: () => invoke<[string, string][]>('import_detect'),
   scan: (kind: string, path: string) => invoke<ScanResult>('import_scan', { kind, path }),
   runImport: (kind: string, path: string) => invoke<Stat[]>('import_run', { kind, path }),

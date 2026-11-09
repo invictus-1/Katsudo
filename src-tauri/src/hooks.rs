@@ -95,6 +95,7 @@ pub fn start_kps_sampler() {
             let mut window: VecDeque<(Instant, u64)> = VecDeque::with_capacity(64);
             let mut day = crate::db::today();
             let mut last_total = KEYS_TOTAL.load(Ordering::Relaxed);
+            let mut day_checked = Instant::now();
             loop {
                 // Every 20 ms while keys are going; four times a second when the keyboard is still.
                 let still = KPS.load(Ordering::Relaxed) == 0 && KEYS_TOTAL.load(Ordering::Relaxed) == last_total;
@@ -109,7 +110,8 @@ pub fn start_kps_sampler() {
                 let oldest = window.front().map(|(_, v)| *v).unwrap_or(total);
                 let kps = total - oldest;
                 KPS.store(kps, Ordering::Relaxed);
-                if window.len() % 50 == 0 {
+                if now.duration_since(day_checked) >= Duration::from_secs(1) {
+                    day_checked = now;
                     let today = crate::db::today();
                     if today != day {
                         day = today;

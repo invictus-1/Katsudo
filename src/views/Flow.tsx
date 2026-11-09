@@ -89,7 +89,11 @@ export function FlowView({ firstDay }: { firstDay: string | null }) {
   const toggle = async (task: number) => {
     const next = skipped.includes(task) ? skipped.filter((t) => t !== task) : [...skipped, task];
     setSkip(next);
-    await api.setSetting('flow_skip', JSON.stringify(next));
+    try {
+      await api.setSetting('flow_skip', JSON.stringify(next));
+    } catch {
+      setSkip(null); // not saved (the shell says so): show what is really stored
+    }
     setVersion((v) => v + 1);
   };
   const rangeLabel = RANGE_OPTIONS.find((o) => o.value === range)?.label.toLowerCase();

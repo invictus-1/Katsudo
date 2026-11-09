@@ -62,4 +62,11 @@ export const ROADMAP: RoadmapItem[] = [
   // ---- planned: every idea approved for the road to 1.0 (Oct 2026) ----
   { id: 'aware', stage: 'done', area: 'Tracking', version: '1.0', title: 'Meeting and media awareness', blurb: 'A call (microphone or camera in use) or a video keeping the screen on counts as present, not away; break nudges wait for calls to end.' },
   { id: 'multi-pc', stage: 'done', area: 'Data', version: '1.0', title: 'Several PCs, one history', blurb: 'Export a PC and import it on another, or point every PC at one sync folder: each PC\'s history adds up, and nothing goes through any cloud of ours.' },
+
+  // ---- 1.5 ----
+  { id: 'goals', stage: 'done', area: 'Tracking', version: '1.5', title: 'Goals and limits', blurb: 'A daily target or cap for an app or a tag: at least 2 h of writing, at most 1 h of a game. Off until you turn it on in Settings; Today then shows how each one is going, with a small note above the tray when one is reached.' },
+  { id: 'weekly', stage: 'done', area: 'Insight', version: '1.5', title: 'Weekly statement', blurb: 'The receipt for a whole week: a line per day, the items and departments of the week, time in flow, and how it compares with the week before. Print it or save it as an image.' },
+  { id: 'daynight', stage: 'done', area: 'Look & feel', version: '1.5', title: 'Day and night', blurb: 'One era by day and another by night, changing by the clock at the times you pick.' },
+  { id: 'detail', stage: 'done', area: 'Look & feel', version: '1.5', title: 'Every era, more detailed', blurb: 'All sixteen eras gone over again: more in the art, the panels and the small touches, each in keeping with its own time.' },
+  { id: 'checkup', stage: 'done', area: 'Polish', version: '1.5', title: 'A full check-up', blurb: 'Time that two sources both cover counts once, restoring a backup is safer, an update is checked against the very version on offer, and a setting that fails to save says so.' },
 ];

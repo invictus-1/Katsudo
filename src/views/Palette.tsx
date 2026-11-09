@@ -84,9 +84,23 @@ export function Palette({ commands, onClose, onDay }: { commands: Command[]; onC
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
     input.current?.focus();
     api.searchPrepare().catch(() => {});
+    // Back to what had the focus, unless the command chosen has moved it somewhere itself.
+    return () => { if (!document.activeElement || document.activeElement === document.body) back?.focus?.(); };
   }, []);
+
+  // While the history index is being built, ask again until it is ready.
+  useEffect(() => {
+    const term = q.trim();
+    if (ready || term.length < 2) return;
+    let on = true;
+    const t = window.setInterval(() => {
+      api.searchHistory(term).then((r) => { if (on) { setHits(r.hits); setReady(r.ready); } }).catch(() => {});
+    }, 1200);
+    return () => { on = false; window.clearInterval(t); };
+  }, [ready, q]);
 
   // History search, a moment after typing stops.
   useEffect(() => {
@@ -119,6 +133,14 @@ export function Palette({ commands, onClose, onDay }: { commands: Command[]; onC
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); activate(rows[sel]); }
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+    else if (e.key === 'Tab') {
+      // A dialog: Tab goes round what's in it, not out to the page behind.
+      const all = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button:not([disabled]), [tabindex="0"]')];
+      if (!all.length) return;
+      const [head, tail] = [all[0], all[all.length - 1]];
+      if (e.shiftKey && document.activeElement === head) { e.preventDefault(); tail.focus(); }
+      else if (!e.shiftKey && document.activeElement === tail) { e.preventDefault(); head.focus(); }
+    }
   };
 
   const current = rows[sel];

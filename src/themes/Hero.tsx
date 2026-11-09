@@ -42,7 +42,7 @@ export function Hero(p: HeroProps) {
       <div className="hero-art" aria-hidden="true">
         {p.theme === 'synthwave' && <SynthwaveArt />}
         {p.theme === 'phosphor' && <PhosphorArt hourly={p.hourly} />}
-        {p.theme === 'arcade' && <ArcadeArt hourly={p.hourly} />}
+        {p.theme === 'arcade' && <ArcadeArt hourly={p.hourly} keysToday={p.keysToday} />}
         {p.theme === 'beige' && <BeigeArt />}
         {p.theme === 'ukiyoe' && <UkiyoeArt />}
         {p.theme === 'steampunk' && <SteamArt kps={p.kps} peak={p.peak} />}
@@ -82,20 +82,28 @@ const LANES = [
 ];
 const LANE_TONES = ['amber', 'cut', 'cyan', 'cut', 'rose', 'cut', 'lime', 'cut', 'sky', 'cut'];
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
 export function LanesArt() {
+  const d = new Date();
   return (
     <div className="lanes">
-      {LANES.map((row, i) => (
-        <div key={i} className="lanes-row" style={{ '--dur': `${48 + i * 9}s` } as CSSProperties}>
-          {[0, 1].map((copy) => (
-            <div key={copy} className="lanes-strip">
-              {[...row, ...row].map((w, j) => (
-                <span key={j} className={`lanes-seg tone-${LANE_TONES[(i * 3 + j) % LANE_TONES.length]}`} style={{ width: w }} />
-              ))}
-            </div>
-          ))}
-        </div>
-      ))}
+      <div className="lanes-grid" />
+      <div className="lanes-rows">
+        {LANES.map((row, i) => (
+          <div key={i} className="lanes-row" style={{ '--dur': `${48 + i * 9}s` } as CSSProperties}>
+            {[0, 1].map((copy) => (
+              <div key={copy} className="lanes-strip">
+                {[...row, ...row].map((w, j) => (
+                  <span key={j} className={`lanes-seg tone-${LANE_TONES[(i * 3 + j) % LANE_TONES.length]}`} style={{ width: w }} />
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="lanes-ahead" />
+      <div className="lanes-now"><span>{pad2(d.getHours())}:{pad2(d.getMinutes())}</span></div>
     </div>
   );
 }
@@ -118,6 +126,10 @@ export function SynthwaveArt() {
         ))}
       </div>
       <div className="sw-sun" />
+      <svg className="sw-ridge" viewBox="0 0 1000 100" preserveAspectRatio="none">
+        <path d="M330 100 L372 70 L398 82 L440 44 L470 66 L500 58 L540 92 L560 100 Z" vectorEffect="non-scaling-stroke" />
+        <path d="M650 100 L680 88 L720 60 L750 76 L800 36 L840 64 L870 52 L920 80 L960 62 L1000 78 L1000 100 Z" vectorEffect="non-scaling-stroke" />
+      </svg>
       <div className="sw-horizon" />
       <SynthFloor />
     </div>
@@ -155,10 +167,16 @@ function PhosphorArt({ hourly }: { hourly: number[] }) {
   const peak = Math.max(1, ...hourly);
   const bars = hourly.map((v) => BLOCKS[v ? Math.max(1, Math.round((v / peak) * 8)) : 0]).join('');
   const now = new Date().getHours();
+  const top = Math.max(0, ...hourly);
   return (
     <div className="ph">
       <div className="ph-graph">
         <div className="ph-inner">
+          <div className="ph-boot">
+            <div>KATSUDO TERMINAL // LOCAL ONLY</div>
+            <div>&gt; KEYS --BY-HOUR</div>
+            <div>{top ? `PEAK ${pad2(hourly.indexOf(top))}:00  ${formatCount(top)} KEYS` : 'NO INPUT YET'}</div>
+          </div>
           <div>{bars.slice(0, now + 1)}<span className="ph-cursor">█</span>{' '.repeat(Math.max(0, 23 - now))}</div>
           <div className="ph-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
         </div>
@@ -170,12 +188,29 @@ function PhosphorArt({ hourly }: { hourly: number[] }) {
 
 // ---- 1984: starfield and an equaliser of today's keys ---------------------------------
 
-function ArcadeArt({ hourly }: { hourly: number[] }) {
+const HEART = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+
+/** A sprite from rows of text: one square per '#'. */
+function Pix({ rows, className }: { rows: string[]; className: string }) {
+  return (
+    <svg className={`ar-pix ${className}`} viewBox={`0 0 ${rows[0].length} ${rows.length}`}>
+      {rows.flatMap((r, y) => [...r].map((c, x) => (c === '#' ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" /> : null)))}
+    </svg>
+  );
+}
+
+function ArcadeArt({ hourly, keysToday }: { hourly: number[]; keysToday: number }) {
   const peak = Math.max(1, ...hourly);
   return (
     <div className="ar">
       <div className="ar-stars ar-stars-1" />
       <div className="ar-stars ar-stars-2" />
+      <div className="ar-board">
+      <div className="ar-hud">
+        <span>SCORE <b>{String(Math.min(keysToday, 9_999_999)).padStart(7, '0')}</b></span>
+        <span className="ar-lives"><Pix rows={HEART} className="is-heart" /><Pix rows={HEART} className="is-heart" /><Pix rows={HEART} className="is-heart" /></span>
+        <span>STAGE <b>{pad2(new Date().getHours())}</b></span>
+      </div>
       <div className="ar-eq">
         {hourly.map((v, i) => {
           const lit = v ? Math.max(1, Math.round((v / peak) * 10)) : 0;
@@ -187,6 +222,7 @@ function ArcadeArt({ hourly }: { hourly: number[] }) {
             </div>
           );
         })}
+      </div>
       </div>
     </div>
   );
@@ -201,7 +237,7 @@ function BeigeArt() {
   return (
     <div className="bx">
       <div className="bx-icons">
-        {['KEYS', 'CLICKS', 'BACKUP'].map((n) => (
+        {['KEYS', 'CLICKS', 'TIMELINE', 'BACKUP', 'TAGS'].map((n) => (
           <div key={n} className="bx-icon"><i /><span>{n}</span></div>
         ))}
       </div>
@@ -213,6 +249,11 @@ function BeigeArt() {
             {Array.from({ length: blocks }, (_, i) => <i key={i} className={i < Math.round(dayDone * blocks) ? 'on' : ''} />)}
           </div>
         </div>
+      </div>
+      <div className="bx-taskbar">
+        <b className="bx-start"><i />Start</b>
+        <span className="bx-task">KATSUDO.EXE</span>
+        <span className="bx-tray">{pad2(d.getHours())}:{pad2(d.getMinutes())}</span>
       </div>
     </div>
   );

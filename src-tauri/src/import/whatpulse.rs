@@ -93,6 +93,16 @@ struct Input {
 }
 
 pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<Vec<Stat>> {
+    let mut stats = copy_database(src, tx, ctx, path)?;
+    // This database has real hours where an account import of the same PC only has pulses.
+    let replaced = super::whatpulse_api::yield_days(tx)?;
+    if replaced > 0 {
+        stats.push(stat("WhatPulse account days it replaces", fmt_count(replaced)));
+    }
+    Ok(stats)
+}
+
+fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<Vec<Stat>> {
     check(src)?;
     let source = replace_source(tx, KIND, "WhatPulse", path)?;
 

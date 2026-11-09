@@ -202,6 +202,27 @@ pub fn upsert_app(conn: &Connection, key: &str, name: &str, path: Option<&str>) 
     Ok(conn.last_insert_rowid())
 }
 
+/// History was removed (an import replaced its earlier data, or a PC was removed): some window
+/// titles may now belong to nothing. Noted here, cleared out by `prune_titles`.
+pub fn mark_titles_stale(conn: &Connection) -> Result<()> {
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('titles_stale', '1')", [])?;
+    Ok(())
+}
+
+/// Drop window titles no segment points to any more, so the table doesn't keep every title
+/// from data that has since been replaced. Only when history was removed since last time, and
+/// only at startup, before tracking begins: the tracker remembers title ids while it runs.
+pub fn prune_titles(conn: &Connection) -> Result<usize> {
+    let stale: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'titles_stale'", [], |r| r.get(0)).optional()?;
+    if stale.is_none() {
+        return Ok(0);
+    }
+    let gone = conn.execute("DELETE FROM title WHERE id NOT IN (SELECT ref FROM segment WHERE lane = 2)", [])?;
+    conn.execute("DELETE FROM title_app WHERE title NOT IN (SELECT id FROM title)", [])?;
+    conn.execute("DELETE FROM meta WHERE key = 'titles_stale'", [])?;
+    Ok(gone)
+}
+
 pub fn upsert_title(conn: &Connection, text: &str) -> Result<i64> {
     if let Some(id) = conn
         .query_row("SELECT id FROM title WHERE text = ?1", [text], |r| r.get::<_, i64>(0))

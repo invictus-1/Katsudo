@@ -36,7 +36,7 @@ export function OtherPcs({ onImported }: { onImported: () => void }) {
   const chooseFolder = () => act('folder', async () => {
     const dir = await open({ directory: true, multiple: false, title: 'Choose a folder all your PCs can reach' });
     if (typeof dir !== 'string') return;
-    await api.setSetting('sync_dir', dir);
+    await api.setSetting('sync_dir', dir, true);
     const got = await api.syncNow();
     return got.length ? `Synced. Brought in ${got.join(', ')}.` : 'Synced. This PC\'s file is in the folder; no other PC\'s file there yet.';
   });
@@ -44,7 +44,7 @@ export function OtherPcs({ onImported }: { onImported: () => void }) {
     const got = await api.syncNow();
     return got.length ? `Brought in ${got.join(', ')}.` : 'Up to date.';
   });
-  const stop = () => act('stop', async () => { await api.setSetting('sync_dir', ''); return 'Stopped syncing. Nothing was deleted.'; });
+  const stop = () => act('stop', async () => { await api.setSetting('sync_dir', '', true); return 'Stopped syncing. Nothing was deleted.'; });
   const remove = (device: string, name: string) => act(device, async () => {
     if (!window.confirm(`Remove ${name}'s history from this PC? A backup is made first; ${name} itself is untouched.`)) return;
     await api.removePc(device);

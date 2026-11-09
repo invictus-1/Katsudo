@@ -2,7 +2,10 @@
 .rc-backdrop { position: fixed; inset: 0; z-index: 200; display: grid; place-items: start center; overflow-y: auto; padding: 48px 16px;
   background: color-mix(in srgb, #000 62%, transparent); }
 .rc-dialog { display: grid; gap: var(--space-3); justify-items: center; }
-.rc-tools { display: flex; gap: var(--space-2); }
+.rc-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); }
+/* Close sits on the dark backdrop, not on the page: light ink in every era. */
+.rc-tools .kt-btn-ghost, .rc-tools .kt-btn-ghost:hover { color: #f4efe6; }
+.rc-tools .kt-btn-ghost:hover { background: rgb(255 255 255 / .14); }
 
 .rc-paper { --paper: #f6f3ea; --ink-receipt: #23211d; position: relative; padding: 18px 0; filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .45)); }
 /* Torn top and bottom edges. */
@@ -24,6 +27,11 @@
 .rc-right { flex: none; font-variant-numeric: tabular-nums; }
 .rc-rule { height: 0; margin: 7px 0; border-top: 1.5px dashed var(--ink-receipt); opacity: .55; }
 .rc-rule.is-double { border-top-style: double; border-top-width: 4px; opacity: .8; }
+/* The week: a line per day, with a bar against the busiest one. A border, so it prints. */
+.rc-day .rc-left { flex: none; }
+.rc-day.is-ahead { opacity: .5; }
+.rc-bar { flex: 1; min-width: 0; align-self: center; }
+.rc-bar i { display: block; border-top: 7px solid currentColor; opacity: .8; }
 .rc-barcode { display: block; width: 100%; height: 52px; margin: 8px 0 2px; fill: var(--ink-receipt); }
 .rc-code { letter-spacing: .4em; font-size: 12px; margin-bottom: 8px; }
 .rc-thanks { font-weight: 700; margin-bottom: 2px; }

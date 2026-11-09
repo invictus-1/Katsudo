@@ -74,7 +74,7 @@ export function HandsPanel({ keys, apps, clicks, scrolls, label, keyMap }: {
   const [listening, setListening] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
 
-  useEffect(() => { api.settings().then((s) => setCfg(parseHands(s.hands))); }, []);
+  useEffect(() => { api.settings().then((s) => setCfg(parseHands(s.hands)), () => setCfg(parseHands(undefined))); }, []);
   useEffect(() => {
     if (!listening) return;
     const on = (e: KeyboardEvent) => {

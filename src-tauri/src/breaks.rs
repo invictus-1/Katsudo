@@ -45,9 +45,14 @@ pub struct Tick {
     pub keys_total: u64,
 }
 
-/// The nudge as the window shows it.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+/// The note as the window shows it: a break nudge, or a goal or limit reached (goals.rs).
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Nudge {
+    /// "" for a break; "goal" or "limit" for one of those reached.
+    pub kind: String,
+    /// The goal: the app or tag it is about, and its minutes a day.
+    pub name: String,
+    pub minutes: i64,
     /// Seconds since the stretch began.
     pub secs: i64,
     /// Keys a minute over the stretch.
@@ -75,7 +80,7 @@ pub fn decide(st: &mut State, t: &Tick) -> Option<Nudge> {
     let heavy = secs >= HEAVY_AFTER && kpm >= HEAVY_KPM;
     let threshold = if heavy { t.minutes * 45 } else { t.minutes * 60 };
     let due = if st.snooze_until > 0 { t.now >= st.snooze_until } else { !st.shown && secs >= threshold };
-    due.then(|| Nudge { secs, kpm: kpm.round() as i64, heavy, era: String::new() })
+    due.then(|| Nudge { secs, kpm: kpm.round() as i64, heavy, ..Default::default() })
 }
 
 fn state() -> &'static Mutex<State> {
@@ -93,15 +98,25 @@ pub fn minutes(conn: &Connection) -> i64 {
 }
 
 /// Fullscreen apps, presentations, games and calls: put the nudge off.
-fn busy() -> bool {
+pub(crate) fn busy() -> bool {
     crate::rhythm::IN_GAME.load(Ordering::Relaxed) != 0 || crate::win::fullscreen_busy() || crate::win::mic_or_camera_in_use()
+}
+
+/// Whether a note is on screen right now.
+pub fn showing(app: &AppHandle) -> bool {
+    app.get_webview_window(LABEL).is_some()
 }
 
 /// Watch for long stretches; runs for the life of the app.
 pub fn start(app: AppHandle, control: Arc<tracker::Control>, read: Arc<Mutex<Connection>>) {
-    let _ = std::thread::Builder::new().name("katsudo-breaks".into()).spawn(move || loop {
+    let _ = std::thread::Builder::new().name("katsudo-breaks".into()).spawn(move || {
+      let mut last = db::now_secs();
+      loop {
         std::thread::sleep(Duration::from_secs(15));
         let now = db::now_secs();
+        // A minute or more between looks means the PC slept: that was a break.
+        let slept = now - last > 60;
+        last = now;
         let (enabled, mins) = match read.lock() {
             Ok(c) => (db::get_bool(&c, "break_nudges", false), minutes(&c)),
             Err(_) => continue,
@@ -109,7 +124,7 @@ pub fn start(app: AppHandle, control: Arc<tracker::Control>, read: Arc<Mutex<Con
         // KATSUDO_NUDGE_SECS (testing): the threshold in seconds instead of minutes.
         let mins = std::env::var("KATSUDO_NUDGE_SECS").ok().and_then(|s| s.parse::<i64>().ok()).map_or(mins, |s| (s + 59) / 60);
         let paused = control.paused_until.load(Ordering::Relaxed) > now;
-        let present = !paused && control.live.lock().map(|l| l.active).unwrap_or(false);
+        let present = !paused && !slept && control.live.lock().map(|l| l.active).unwrap_or(false);
         let tick = Tick { now, today: db::today(), enabled, minutes: mins, present, keys_total: hooks::KEYS_TOTAL.load(Ordering::Relaxed) };
         let due = decide(&mut state().lock().unwrap(), &tick);
         let Some(nudge) = due else { continue };
@@ -128,6 +143,7 @@ pub fn start(app: AppHandle, control: Arc<tracker::Control>, read: Arc<Mutex<Con
             st.snooze_until = 0;
         }
         show(&app, nudge);
+      }
     });
 }
 
@@ -190,7 +206,7 @@ pub fn respond(app: &AppHandle, action: &str) {
 pub fn preview(app: &AppHandle) {
     let st = state().lock().unwrap().clone();
     let secs = st.stretch_start.map(|s| db::now_secs() - s).filter(|s| *s >= 60).unwrap_or(97 * 60);
-    show(app, Nudge { secs, kpm: 0, heavy: false, era: String::new() });
+    show(app, Nudge { secs, ..Default::default() });
 }
 
 #[cfg(test)]

@@ -1,0 +1,210 @@
+/* The detail layer. Each era already restyles the big pieces (hero, panels, sidebar); this adds the small
+   touches on the shared chrome (tile marks, panel-head labels, the active nav item, the status bar) so an
+   era reads as one designed thing from the hero down to the status bar, on every page.
+   Decoration only: no layout changes, nothing here takes pointer events, and the one animation (the Arcade
+   cursor) is switched off with the others at the bottom of the file. */
+
+.kt-panel, .kt-stat { position: relative; }
+
+/* Tiles in a row are numbered, and each tile knows the colour of its own icon. */
+.tiles { counter-reset: tile; }
+.tiles .kt-stat { counter-increment: tile; }
+.kt-stat { --tile: var(--amber); }
+.kt-stat:has(.kt-ink-cyan) { --tile: var(--cyan); }
+.kt-stat:has(.kt-ink-rose) { --tile: var(--rose); }
+.kt-stat:has(.kt-ink-lime) { --tile: var(--lime); }
+.kt-stat:has(.kt-ink-sky) { --tile: var(--sky); }
+
+/* The mark in a tile's top-right corner. An era opts in by giving it content. */
+.kt-stat::after { position: absolute; top: 10px; right: 12px; pointer-events: none; font: 500 10px/1 var(--font-mono); letter-spacing: .08em; color: var(--ink-faint); }
+
+/* Corner brackets: eight 1px strokes. --brk is the colour, --brk-len the arm length. */
+[data-theme="phosphor"] .kt-stat::before, [data-theme="signal"] .kt-panel::before, [data-theme="signal"] .kt-stat::before {
+  content: ""; position: absolute; inset: 5px; pointer-events: none; --b: var(--brk, var(--amber)); --l: var(--brk-len, 10px);
+  background:
+    linear-gradient(var(--b), var(--b)) left top / var(--l) 1px no-repeat, linear-gradient(var(--b), var(--b)) left top / 1px var(--l) no-repeat,
+    linear-gradient(var(--b), var(--b)) right top / var(--l) 1px no-repeat, linear-gradient(var(--b), var(--b)) right top / 1px var(--l) no-repeat,
+    linear-gradient(var(--b), var(--b)) left bottom / var(--l) 1px no-repeat, linear-gradient(var(--b), var(--b)) left bottom / 1px var(--l) no-repeat,
+    linear-gradient(var(--b), var(--b)) right bottom / var(--l) 1px no-repeat, linear-gradient(var(--b), var(--b)) right bottom / 1px var(--l) no-repeat; }
+
+/* ---- Dark / Light: an instrument panel ----------------------------------------------------- */
+:is([data-theme="dark"], [data-theme="light"]) .main { background-image: radial-gradient(color-mix(in srgb, var(--ink) 10%, transparent) 1px, transparent 1.5px); background-size: 24px 24px; }
+:is([data-theme="dark"], [data-theme="light"]) .kt-stat::before { content: ""; position: absolute; left: -1px; top: -1px; width: 32px; height: 2px; pointer-events: none;
+  background: var(--tile); border-radius: var(--radius-md) 0 0 0; }
+:is([data-theme="dark"], [data-theme="light"]) .tiles .kt-stat::after { content: counter(tile, decimal-leading-zero); }
+:is([data-theme="dark"], [data-theme="light"]) .kt-panel-head .kt-label::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; background: var(--amber); vertical-align: 1px; }
+/* Ruler ticks down the sidebar's edge: a short one every 8px, a long one every 40. */
+:is([data-theme="dark"], [data-theme="light"]) .sidebar {
+  background-image: repeating-linear-gradient(180deg, var(--line-strong) 0 1px, transparent 1px 40px), repeating-linear-gradient(180deg, var(--line) 0 1px, transparent 1px 8px);
+  background-size: 8px 100%, 4px 100%; background-position: right top; background-repeat: no-repeat; }
+:is([data-theme="dark"], [data-theme="light"]) .kt-status { background-image: linear-gradient(90deg, var(--amber) 0 32px, transparent 32px); background-size: 100% 1px; background-repeat: no-repeat; }
+
+/* ---- Phosphor: inverse video and bracketed fields ------------------------------------------ */
+[data-theme="phosphor"] .main { background-image: radial-gradient(ellipse 120% 100% at 50% 50%, transparent 58%, #00000070 100%); }
+[data-theme="phosphor"] .kt-panel-head .kt-label { padding: 1px 8px; background: var(--amber); color: var(--on-data); text-shadow: none; }
+[data-theme="phosphor"] .kt-nav.is-active { background: var(--amber); color: var(--on-data); box-shadow: none; text-shadow: none; }
+[data-theme="phosphor"] .kt-nav.is-active .kt-icon { color: var(--on-data); }
+[data-theme="phosphor"] .kt-stat::before { opacity: .55; }
+[data-theme="phosphor"] .tiles .kt-stat::after { content: "[" counter(tile, decimal-leading-zero) "]"; top: 9px; font: 400 17px/1 var(--font-display); letter-spacing: 0; color: var(--amber); opacity: .65; }
+[data-theme="phosphor"] .sidebar { border-right-style: dashed; border-right-color: var(--line-strong); }
+[data-theme="phosphor"] .kt-status { border-top-style: dashed; border-top-color: var(--line-strong); }
+
+/* ---- Arcade: pixel corners, a cursor, a credit --------------------------------------------- */
+[data-theme="arcade"] .main { background-size: 260px 240px;
+  background-image: radial-gradient(1px 1px at 20px 30px, #ffffff70, transparent 60%), radial-gradient(1px 1px at 130px 90px, #9cb2ff70, transparent 60%),
+    radial-gradient(2px 2px at 210px 160px, #5df5ff50, transparent 60%), radial-gradient(1px 1px at 70px 200px, #ffffff50, transparent 60%); }
+/* A 4px notch out of each corner and one pixel on the diagonal: a rounded corner, drawn in pixels. */
+[data-theme="arcade"] .kt-panel::before, [data-theme="arcade"] .kt-stat::before { content: ""; position: absolute; inset: -2px; pointer-events: none; --n: var(--surface-100); --p: var(--line-strong);
+  background:
+    linear-gradient(var(--p), var(--p)) left 2px top 2px / 2px 2px no-repeat, linear-gradient(var(--p), var(--p)) right 2px top 2px / 2px 2px no-repeat,
+    linear-gradient(var(--p), var(--p)) left 2px bottom 2px / 2px 2px no-repeat, linear-gradient(var(--p), var(--p)) right 2px bottom 2px / 2px 2px no-repeat,
+    linear-gradient(var(--n), var(--n)) left top / 4px 4px no-repeat, linear-gradient(var(--n), var(--n)) right top / 4px 4px no-repeat,
+    linear-gradient(var(--n), var(--n)) left bottom / 4px 4px no-repeat, linear-gradient(var(--n), var(--n)) right bottom / 4px 4px no-repeat; }
+[data-theme="arcade"] .kt-panel-head .kt-label { font-family: var(--font-display); font-size: 9px; letter-spacing: 0; color: var(--cyan-ink); }
+[data-theme="arcade"] .tiles .kt-stat::after { content: counter(tile) "UP"; top: 12px; font: 400 8px/1 var(--font-display); letter-spacing: 0; color: var(--tile); }
+[data-theme="arcade"] .kt-nav { position: relative; }
+[data-theme="arcade"] .kt-nav.is-active { box-shadow: none; }
+[data-theme="arcade"] .kt-nav.is-active::before { content: ""; position: absolute; left: 2px; top: 50%; margin-top: -4px; border: 4px solid transparent; border-left: 6px solid var(--amber); border-right: 0;
+  animation: blink 1s steps(1) infinite; }
+[data-theme="arcade"] .kt-status-right::before { content: "CREDIT 01"; margin-right: 14px; font: 400 8px/1 var(--font-display); color: var(--amber-ink); }
+
+/* ---- Synthwave: neon edges ------------------------------------------------------------------ */
+[data-theme="synthwave"] .kt-panel, [data-theme="synthwave"] .kt-stat { box-shadow: 0 0 30px -16px #ff6ec7; }
+[data-theme="synthwave"] .kt-panel::before, [data-theme="synthwave"] .kt-stat::before { content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #ff6ec7 22%, #5ee7ff 78%, transparent); }
+/* A slice of the grid floor along the bottom of each tile. */
+[data-theme="synthwave"] .kt-stat::after { content: ""; top: auto; right: 0; left: 0; bottom: 0; height: 42%; border-radius: inherit;
+  background: repeating-linear-gradient(90deg, #ff6ec724 0 1px, transparent 1px 26px), repeating-linear-gradient(0deg, #ff6ec724 0 1px, transparent 1px 13px);
+  -webkit-mask-image: linear-gradient(transparent, #000); mask-image: linear-gradient(transparent, #000); }
+[data-theme="synthwave"] .kt-panel-head .kt-label { color: #8fefff; text-shadow: 0 0 10px #5ee7ff66; }
+[data-theme="synthwave"] .kt-nav.is-active { background: linear-gradient(90deg, #ff6ec733, #5ee7ff14 70%, transparent); box-shadow: inset 2px 0 0 #ff6ec7; }
+/* The sun again, setting behind the bottom of the sidebar. */
+[data-theme="synthwave"] .sidebar { background:
+  repeating-linear-gradient(180deg, transparent 0 8px, #160f36 8px 11px) left bottom / 100% 56px no-repeat,
+  radial-gradient(circle at 50% 100%, #ffd36e4d 0, #ff6ec74d 62%, transparent 63%) center bottom / 160px 80px no-repeat,
+  linear-gradient(180deg, var(--surface-000), #160f36); }
+[data-theme="synthwave"] .kt-status { background-image: linear-gradient(90deg, #ff6ec7, #5ee7ff 40%, transparent 80%); background-size: 100% 1px; background-repeat: no-repeat; }
+
+/* ---- Beige Box: title bars and sunken fields ------------------------------------------------ */
+[data-theme="beige"] .kt-panel-head { background: linear-gradient(90deg, var(--amber), color-mix(in srgb, var(--amber) 35%, #3a9ae0)); }
+[data-theme="beige"] .kt-panel-head .kt-label::before { content: ""; display: inline-block; width: 11px; height: 10px; margin-right: 7px; vertical-align: -1px;
+  background: linear-gradient(#8a8578 0 3px, #ece9d8 3px); box-shadow: 0 0 0 1px #000; }
+/* The ghost button was dark ink on the dark title bar. */
+[data-theme="beige"] .kt-panel-head .kt-btn-ghost { color: var(--on-data); }
+[data-theme="beige"] .kt-panel-head .kt-btn-ghost:hover { background: #ffffff2e; }
+[data-theme="beige"] .kt-stat-value { align-self: stretch; padding: 3px 8px; background: var(--surface-200); box-shadow: inset 2px 2px 0 var(--bevel-lo), inset -2px -2px 0 var(--bevel-hi); }
+[data-theme="beige"] .sidebar { border-right: 0; box-shadow: inset -1px 0 0 var(--bevel-lo), inset -2px 0 0 var(--bevel-hi); }
+[data-theme="beige"] .kt-status-rec, [data-theme="beige"] .kt-status-item, [data-theme="beige"] .kt-status-right { align-self: center; height: 18px; padding: 0 8px; box-sizing: border-box;
+  box-shadow: inset 1px 1px 0 var(--bevel-lo), inset -1px -1px 0 var(--bevel-hi); }
+[data-theme="beige"] .kt-status-right { display: inline-flex; align-items: center; }
+
+/* ---- Ukiyo-e: a woodblock print --------------------------------------------------------------- */
+[data-theme="ukiyoe"] { --uk-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='9' viewBox='0 0 18 9'%3E%3Cg fill='none' stroke='%232b5a8c' stroke-opacity='.42'%3E%3Ccircle cx='9' cy='9' r='8.5'/%3E%3Ccircle cx='9' cy='9' r='5.5'/%3E%3Ccircle cx='9' cy='9' r='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
+/* Paper fibres. */
+[data-theme="ukiyoe"] .main { background-image: radial-gradient(#6b5a3a1f 1px, transparent 1.6px), radial-gradient(#6b5a3a14 1px, transparent 1.6px);
+  background-size: 37px 41px, 53px 47px; background-position: 0 0, 19px 23px; }
+/* The printer's keyline, just inside the edge. */
+[data-theme="ukiyoe"] .kt-panel, [data-theme="ukiyoe"] .kt-stat { outline: 1px solid #1f2a4426; outline-offset: -5px; }
+[data-theme="ukiyoe"] .kt-panel-head .kt-label::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 1px; background: #c8402e; vertical-align: -1px; }
+[data-theme="ukiyoe"] .kt-stat::before { content: ""; position: absolute; left: 6px; right: 6px; bottom: 6px; height: 9px; pointer-events: none; background: var(--uk-wave) repeat-x left bottom / 18px 9px; }
+[data-theme="ukiyoe"] .tiles .kt-stat::after, [data-theme="ronin"] .tiles .kt-stat::after, [data-theme="ramen"] .tiles .kt-stat::after {
+  content: counter(tile, cjk-ideographic); top: 12px; right: 14px; font: 400 15px/1 var(--font-display), "Yu Mincho", serif; letter-spacing: 0; }
+[data-theme="ukiyoe"] .tiles .kt-stat::after { color: #c8402e; }
+[data-theme="ukiyoe"] .kt-nav.is-active { background: #c8402e17; box-shadow: inset 3px 0 0 #c8402e; }
+[data-theme="ukiyoe"] .sidebar { background: var(--uk-wave) repeat-x left bottom / 36px 18px, linear-gradient(180deg, var(--surface-000), #d9cbaa); }
+[data-theme="ukiyoe"] .kt-status { border-top: 2px solid #1f2a44; }
+
+/* ---- Steampunk: brass plates and gauges --------------------------------------------------------- */
+[data-theme="steampunk"] .kt-panel-head .kt-label { padding: 2px 13px; border-radius: 2px; color: #1a0f06; text-shadow: 0 1px 0 #f0cf8699;
+  background: radial-gradient(circle at 6px 50%, #4a3214 0 1.5px, transparent 2px), radial-gradient(circle at calc(100% - 6px) 50%, #4a3214 0 1.5px, transparent 2px),
+    linear-gradient(180deg, #f0cf86, #c8923e 55%, #9a6c2a);
+  box-shadow: 0 1px 0 #4a3214, inset 0 0 0 1px #7a522066; }
+/* A small pressure gauge on every tile; the needle sits differently on each. */
+[data-theme="steampunk"] .kt-stat { --needle: 25deg; }
+[data-theme="steampunk"] .kt-stat:has(.kt-ink-cyan) { --needle: 140deg; }
+[data-theme="steampunk"] .kt-stat:has(.kt-ink-rose) { --needle: 290deg; }
+[data-theme="steampunk"] .kt-stat:has(.kt-ink-lime) { --needle: 75deg; }
+[data-theme="steampunk"] .kt-stat:has(.kt-ink-sky) { --needle: 215deg; }
+[data-theme="steampunk"] .kt-stat::after { content: ""; top: 13px; right: 15px; width: 22px; height: 22px; border-radius: 50%;
+  background: radial-gradient(circle, #1a0f06 0 2px, transparent 2.6px), conic-gradient(from var(--needle), #b0341f 0 7deg, transparent 7deg),
+    repeating-conic-gradient(from -2deg, #1a0f0680 0 4deg, transparent 4deg 45deg), radial-gradient(circle, #f3e2b8 0 52%, #d9c08a 53%);
+  box-shadow: 0 0 0 2px #c8923e, 0 0 0 3px #4a3214, inset 0 1px 3px #00000080; }
+[data-theme="steampunk"] .kt-nav.is-active { background: linear-gradient(180deg, #d4a24c33, #7a522033); box-shadow: inset 3px 0 0 #d4a24c, inset 0 0 0 1px #d4a24c3d; }
+/* A brass pipe along the top of the status bar. */
+[data-theme="steampunk"] .kt-status { border-top: 0; background-image: linear-gradient(180deg, #f0cf86 0 1px, #c8923e 1px 3px, #7a5220 3px 4px, transparent 4px); }
+
+/* ---- Ramen: the shop at night --------------------------------------------------------------------- */
+/* Lantern light from the top corner. */
+[data-theme="ramen"] .main { background-image: radial-gradient(ellipse 60% 55% at 90% 0%, #f2a03d21, transparent 70%); }
+/* Panel titles hang as wooden menu tags. */
+[data-theme="ramen"] .kt-panel-head .kt-label { padding: 2px 10px 2px 17px; border-radius: 1px; color: #3a1210; box-shadow: 1px 2px 0 #00000059;
+  background: radial-gradient(circle at 8px 50%, #3a1210 0 1.6px, transparent 2.1px), #f6ead6; }
+/* A short noren over each tile. */
+[data-theme="ramen"] .kt-stat::before { content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 7px; pointer-events: none; border-radius: 0 0 2px 2px;
+  background: repeating-linear-gradient(90deg, #d93b30 0 28px, transparent 28px 30px); }
+[data-theme="ramen"] .tiles .kt-stat::after { top: 16px; color: var(--amber-ink); }
+[data-theme="ramen"] .kt-nav.is-active { background: #d93b302b; box-shadow: inset 3px 0 0 #d93b30; }
+[data-theme="ramen"] .kt-status { background-image: linear-gradient(180deg, #d93b30 0 2px, transparent 2px); }
+
+/* ---- Ronin ---------------------------------------------------------------------------------------- */
+[data-theme="ronin"] .tiles .kt-stat::after { color: #b0341f; }
+
+/* ---- Anime: cel colour and screentone -------------------------------------------------------------- */
+[data-theme="anime"] .kt-stat { padding-top: calc(var(--space-4) + 8px); }
+[data-theme="anime"] .kt-stat::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 8px; pointer-events: none; background: var(--tile); border-bottom: 2px solid var(--cel);
+  border-radius: calc(var(--radius-md) - 2px) calc(var(--radius-md) - 2px) 0 0; }
+[data-theme="anime"] .kt-stat::after { content: "\2726"; top: 20px; font: 400 15px/1 "Segoe UI Symbol", sans-serif; color: var(--tile); -webkit-text-stroke: 1px var(--cel); }
+[data-theme="anime"] .kt-panel-head { position: relative; isolation: isolate; }
+[data-theme="anime"] .kt-panel-head::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(color-mix(in srgb, var(--cel) 26%, transparent) 1.3px, transparent 1.7px) 0 0 / 7px 7px;
+  -webkit-mask-image: linear-gradient(90deg, #000, transparent 46%); mask-image: linear-gradient(90deg, #000, transparent 46%); }
+/* The current page is a sticker. */
+[data-theme="anime"] .kt-nav.is-active { background: #fff; color: var(--cel); box-shadow: 0 0 0 2px var(--cel), 3px 3px 0 2px var(--cel); transform: rotate(-1.2deg); }
+[data-theme="anime"] .kt-status { border-top: 2px solid var(--cel); }
+
+/* ---- Cyberpunk: serials, scanlines, hazard tape ------------------------------------------------------ */
+[data-theme="cyberpunk"] .kt-panel::before, [data-theme="cyberpunk"] .kt-stat::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, #ffffff07 0 1px, transparent 1px 3px); }
+[data-theme="cyberpunk"] .tiles .kt-stat::after { content: "ID_" counter(tile, decimal-leading-zero); font-size: 9px; letter-spacing: .14em; color: #00f0ffb0; }
+[data-theme="cyberpunk"] .kt-panel-head .kt-label::before { content: "//"; margin-right: 7px; color: #00f0ff; }
+[data-theme="cyberpunk"] .kt-nav.is-active { background: linear-gradient(90deg, #ff2a6d3d, #00f0ff14); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
+[data-theme="cyberpunk"] .kt-nav.is-active:focus-visible { clip-path: none; }
+[data-theme="cyberpunk"] .kt-status { box-shadow: inset 0 1px 0 #00f0ff4d; }
+[data-theme="cyberpunk"] .kt-status-right::after { content: ""; display: inline-block; width: 44px; height: 8px; margin-left: 10px; background: repeating-linear-gradient(-45deg, #fcee0a 0 4px, #07060c 4px 8px); }
+
+/* ---- Starship: segmented panels --------------------------------------------------------------------- */
+/* A second block let into each panel's spine. */
+[data-theme="starship"] .kt-panel::before { content: ""; position: absolute; left: -14px; top: 46px; width: 14px; height: 34px; box-sizing: border-box; pointer-events: none;
+  background: #cc6699; border-top: 3px solid var(--surface-100); border-bottom: 3px solid var(--surface-100); }
+[data-theme="starship"] .kt-stat::before { content: ""; position: absolute; left: -14px; bottom: 22px; width: 14px; height: 20px; box-sizing: border-box; pointer-events: none;
+  background: #9999ff; border-top: 3px solid var(--surface-100); border-bottom: 3px solid var(--surface-100); }
+[data-theme="starship"] .tiles .kt-stat::after { content: counter(tile, decimal-leading-zero); font: 700 13px/1 "Antonio", sans-serif; letter-spacing: .12em; color: #cc6699; }
+[data-theme="starship"] .sidebar { border-right: 0; background-size: 6px 100%; background-position: right top; background-repeat: no-repeat;
+  background-image: linear-gradient(180deg, #ff9c3d 0 22%, transparent 22% calc(22% + 4px), #cc6699 calc(22% + 4px) 40%, transparent 40% calc(40% + 4px),
+    #9999ff calc(40% + 4px) 78%, transparent 78% calc(78% + 4px), #ffcc99 calc(78% + 4px)); }
+[data-theme="starship"] .kt-status-item, [data-theme="starship"] .kt-status-right { display: inline-flex; align-items: center; align-self: center; height: 16px; padding: 0 10px; border-radius: 999px;
+  background: #9999ff; color: #000; font-weight: 600; }
+[data-theme="starship"] .kt-status-item:nth-of-type(even) { background: #cc6699; }
+[data-theme="starship"] .kt-status-right { background: #ff9c3d; }
+
+/* ---- Signal: a reticle on everything ------------------------------------------------------------------ */
+@counter-style kt-signal { system: cyclic; symbols: "\232C" "\23E3" "\2316" "\235C" "\2394" "\25EC"; suffix: ""; }
+[data-theme="signal"] .main { background-image: radial-gradient(#3dffb017 1px, transparent 1.5px); background-size: 28px 28px; }
+[data-theme="signal"] .kt-panel::before, [data-theme="signal"] .kt-stat::before { inset: -4px; --brk: #3dffb0; --brk-len: 9px; opacity: .7; }
+[data-theme="signal"] .tiles .kt-stat::after { content: counter(tile, kt-signal); top: 9px; font: 400 17px/1 "Segoe UI Symbol", sans-serif; letter-spacing: 0; color: #c86bff; text-shadow: 0 0 8px #c86bff99; }
+[data-theme="signal"] .kt-nav.is-active { background: #3dffb017; box-shadow: inset 2px 0 0 #3dffb0, 0 0 18px -6px #3dffb0; }
+[data-theme="signal"] .kt-status { box-shadow: inset 0 1px 0 #3dffb040; }
+
+/* ---- Vapor / Vapor night: glass, lit from a corner ------------------------------------------------------ */
+:is([data-theme="vapor"], [data-theme="vapornight"]) .kt-stat::before { content: ""; position: absolute; left: 16px; top: 0; width: 44px; height: 3px; pointer-events: none; border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, var(--tile), color-mix(in srgb, var(--tile) 25%, transparent)); }
+:is([data-theme="vapor"], [data-theme="vapornight"]) .kt-stat::after { content: ""; top: 0; right: 0; width: 150px; height: 110px; border-radius: inherit;
+  background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--tile) 28%, transparent), transparent 70%); }
+:is([data-theme="vapor"], [data-theme="vapornight"]) .kt-panel-head .kt-label::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%;
+  background: linear-gradient(135deg, #7c5cff, #ff9fca); }
+:is([data-theme="vapor"], [data-theme="vapornight"]) .kt-nav.is-active { border-radius: 999px; background: linear-gradient(90deg, #7c5cff33, #ff9fca33); box-shadow: inset 0 0 0 1px #ffffff80; }
+[data-theme="vapornight"] .kt-nav.is-active { box-shadow: inset 0 0 0 1px #ffffff26; }
+
+/* ---- Motion ----------------------------------------------------------------------------------------------- */
+html.no-motion .kt-nav.is-active::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .kt-nav.is-active::before { animation: none !important; } }

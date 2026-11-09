@@ -27,7 +27,7 @@
 .hero.hero-ronin { background: var(--rn-paper), linear-gradient(180deg, #ebdfc0, #f3e9cf 70%); border: 1px solid #c9b78e; }
 .hero-ronin .hero-live { background: #f3e9cfd9; border: 1px solid #c9b78e; }
 .hero-ronin .hero-live-value { color: #1b1712; }
-.rn { position: absolute; inset: 0 clamp(250px, 17vw, 400px) 0 38%; }
+.rn { position: absolute; inset: 0 var(--live-gap) 0 38%; }
 .rn-scene { position: absolute; inset: 0; width: 100%; height: 100%;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 70%, transparent 96%); mask-image: linear-gradient(90deg, transparent, #000 16%, #000 70%, transparent 96%); }
 .rn-ridge { fill: #1b1712; opacity: .82; }
@@ -91,6 +91,7 @@ html[data-vt="ronin"]::view-transition-new(root) { animation: era-brush 800ms cu
 [data-theme="vapornight"] .vp-blob.is-a { background: #6a4cff; }
 [data-theme="vapornight"] .vp-blob.is-b { background: #ff4fa0; }
 [data-theme="vapornight"] .vp-blob.is-c { background: #1fb8d8; }
+[data-theme="vapornight"] .vp-ring, [data-theme="vapornight"] .vp-pill { background: color-mix(in srgb, #141230 50%, transparent); border-color: #ffffff1f; box-shadow: 0 14px 34px -14px #000; }
 [data-theme="vapornight"] .vp-card { background: color-mix(in srgb, #141230 50%, transparent); border-color: #ffffff1f; box-shadow: 0 14px 34px -14px #000; }
 [data-theme="vapornight"] .vp-bars i { background: linear-gradient(180deg, #b9a8ff, #ff7eb6); }
 .welcome.welcome-vapornight { background: linear-gradient(120deg, #1a1544, #241640 50%, #0f2440); }

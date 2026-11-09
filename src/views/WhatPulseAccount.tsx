@@ -61,6 +61,12 @@ export function WhatPulseAccount({ progress, finished, onImported }: {
     }
   };
 
+  // A computer can be a PC whose own Katsudō history is here. With a few of those, offer them
+  // all; with many, only the one whose name matches.
+  const pcOptions = (suggested: string) =>
+    (scan?.pcs ?? [])
+      .filter((p) => (scan?.pcs.length ?? 0) <= 3 || p.device === suggested)
+      .map((p) => ({ value: p.device, label: `Same as ${p.name}` }));
   const chosen = scan?.computers.filter((c) => roles[c.id] !== 'skip') ?? [];
   const chosenPulses = chosen.reduce((s, c) => s + c.pulses, 0);
   const pct = progress && progress.total ? progress.done / progress.total : 0;
@@ -109,7 +115,7 @@ export function WhatPulseAccount({ progress, finished, onImported }: {
               {scan.computers.map((c) => (
                 <tr key={c.id}>
                   <td>
-                    <div className="row"><span className="text-strong">{c.name}</span>{c.archived && <Badge>Archived</Badge>}{c.suggested === 'this-pc' && <Badge tone="cyan">This PC</Badge>}</div>
+                    <div className="row"><span className="text-strong">{c.name}</span>{c.archived && <Badge>Archived</Badge>}{c.suggested === 'this-pc' && <Badge tone="cyan">This PC</Badge>}{c.suggested.startsWith('pc:') && <Badge tone="cyan">Already here</Badge>}</div>
                     {c.os && <div className="text-small faint">{c.os}</div>}
                   </td>
                   <td className="data-md">{formatCount(c.pulses)}</td>
@@ -117,7 +123,7 @@ export function WhatPulseAccount({ progress, finished, onImported }: {
                   <td className="data-md">{c.last_pulse ? shortDay(c.last_pulse.slice(0, 10)) : '–'}</td>
                   <td>
                     <Segmented size="sm" label={`Import ${c.name} as`} value={roles[c.id]}
-                      options={[{ value: 'this-pc', label: 'This PC' }, { value: 'other', label: 'Other PC' }, { value: 'skip', label: 'Skip' }]}
+                      options={[{ value: 'this-pc', label: 'This PC' }, ...pcOptions(c.suggested), { value: 'other', label: 'Other PC' }, { value: 'skip', label: 'Skip' }]}
                       onChange={(v) => setRoles({ ...roles, [c.id]: v as AccountRole })} />
                   </td>
                 </tr>
@@ -125,7 +131,7 @@ export function WhatPulseAccount({ progress, finished, onImported }: {
             </tbody>
           </table>
           <ul className="notes">
-            <li>Other PCs add to your totals as their own devices. This PC only fills days Katsudō has no input for yet, since your local WhatPulse import and Katsudō's own recording are more detailed.</li>
+            <li>Other PCs add to your totals as their own devices. This PC only fills days Katsudō has no input for yet, since your local WhatPulse import and Katsudō's own recording are more detailed.{scan.pcs.length > 0 && ' The same goes for a computer whose own Katsudō history you already brought in: pick “Same as” so its days are not counted twice.'}</li>
             <li>WhatPulse keeps each pulse as one batch. Katsudō spreads every batch evenly over the hours since the previous pulse (up to a week), so calendars show roughly when you were active. Totals are exact.</li>
             <li>The account has totals, not per-key or per-app detail, so old PCs show in totals, calendars and charts, not on the keyboard map.</li>
           </ul>

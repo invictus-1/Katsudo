@@ -32,6 +32,7 @@ import './ds/tokens.css';
 import './ds/katsudo.css';
 import './app.css';
 import './themes/themes.css';
+import './themes/detail.css';
 import { App } from './App';
 import { installTooltips } from './tooltip';
 

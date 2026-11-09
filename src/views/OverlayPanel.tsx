@@ -31,7 +31,16 @@ export function OverlayPanel() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    const load = () => api.overlay().then((s) => { setStatus(s); setKeys((k) => k || s.config.keys); });
+    let first = true;
+    const load = () => {
+      if (document.hidden && !first) return;
+      api.overlay().then((s) => {
+        setStatus(s);
+        // The box is yours once it has been filled: clearing it to type must stay cleared.
+        if (first) setKeys(s.config.keys);
+        first = false;
+      }).catch((e) => setError(String(e)));
+    };
     load();
     // The server reports a busy port a moment after it is switched on.
     const id = window.setInterval(load, 3000);

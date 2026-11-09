@@ -95,19 +95,42 @@ fn copy(src: &Connection, select: &str, ctx: &Ctx, phase: &str, mut each: impl F
     Ok(n)
 }
 
+/// The same PC may already be here from a WhatPulse account, as a computer of the same name.
+/// That is one PC, not two: put the account's rows on this device, where this fuller history
+/// stands on the days both cover. Returns how many of the account's days gave way.
+fn join_account(tx: &Connection, device: &str, name: &str) -> Result<i64> {
+    tx.execute(
+        "UPDATE source SET device = ?1 WHERE kind = ?2 AND device LIKE 'whatpulse:%' AND lower(label) = lower(?3)",
+        params![device, super::whatpulse_api::KIND, format!("WhatPulse · {name}")],
+    )?;
+    super::whatpulse_api::yield_days(tx)
+}
+
 pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<Vec<Stat>> {
+    let mut stats = copy_pc(src, tx, ctx, path)?;
+    let (id, name) = identity(src);
+    let replaced = join_account(tx, &format!("pc:{id}"), &name)?;
+    if replaced > 0 {
+        stats.push(stat("WhatPulse account days it replaces", fmt_count(replaced)));
+    }
+    Ok(stats)
+}
+
+fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<Vec<Stat>> {
     let (id, name) = identity(src);
     if id == identity(tx).0 {
         return Err(anyhow!("That's this PC's own database."));
     }
     let device = format!("pc:{id}");
-    // Replace what came from this PC before.
-    let old: Vec<i64> = tx.prepare("SELECT id FROM source WHERE device = ?1")?.query_map([&device], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    // Replace what came from this PC's own Katsudō before (a WhatPulse account's rows for the
+    // same PC are a different import, and stay).
+    let old: Vec<i64> = tx.prepare("SELECT id FROM source WHERE device = ?1 AND kind = ?2")?.query_map(params![device, KIND], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for s in &old {
         for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session"] {
             tx.execute(&format!("DELETE FROM {table} WHERE source = ?1"), [s])?;
         }
         tx.execute("DELETE FROM source WHERE id = ?1", [s])?;
+        crate::db::mark_titles_stale(tx)?;
     }
 
     // Its sources, as sources of that device here.

@@ -1,7 +1,7 @@
 {
   "name": "katsudo",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "ds": "node scripts/sync-ds.mjs",

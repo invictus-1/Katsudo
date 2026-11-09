@@ -5,6 +5,7 @@ import type { Appearance } from '../App';
 import { Button, Panel, Segmented, Switch } from '../ds/katsudo';
 import { bytesText, useData } from '../lib';
 import { THEMES, resolveTheme } from '../themes/themes';
+import { GoalsPanel } from './Goals';
 import { UpdatesPanel } from './Updates';
 
 const SCALES = [90, 100, 115, 130, 150, 175];
@@ -15,9 +16,12 @@ export function SettingsView({ status, appearance, onAppearance }: {
   onAppearance: (a: Appearance) => void;
 }) {
   const { data } = useData(api.settings, []);
-  const autostart = useData(api.autostart, []);
-  const admin = useData(api.admin, []);
+  const autostartData = useData(api.autostart, []);
+  const adminData = useData(api.admin, []);
   const [adminNote, setAdminNote] = useState<string | null>(null);
+  // If Windows can't be asked, show the page with both off rather than nothing at all.
+  const autostart = { ...autostartData, data: autostartData.data ?? (autostartData.error ? false : null) };
+  const admin = { ...adminData, data: adminData.data ?? (adminData.error ? { wanted: false, elevated: false } : null) };
   if (!data || autostart.data === null || admin.data === null) return <div className="page" />;
   const setAdmin = (v: boolean) => {
     setAdminNote(v ? 'Restarting as administrator…' : 'Restarting…');
@@ -36,6 +40,13 @@ export function SettingsView({ status, appearance, onAppearance }: {
     api.setSetting(key, value);
   };
   const today = resolveTheme('mixtape');
+  const clock = appearance.clock;
+  const eraOf = (id: string) => THEMES.find((t) => t.id === id) ?? THEMES[0];
+  const setClock = (patch: Partial<Appearance['clock']>, key: 'theme_day' | 'theme_night' | 'day_at' | 'night_at', value: string) => {
+    if (!value) return; // a time being typed, not one yet
+    onAppearance({ ...appearance, clock: { ...clock, ...patch } });
+    api.setSetting(key, value);
+  };
 
   return (
     <div className="page">
@@ -63,7 +74,33 @@ export function SettingsView({ status, appearance, onAppearance }: {
             <div className="row"><span className="text-strong">Shuffle</span><span className="data-sm theme-era">Every era</span></div>
             <span className="text-small muted">A new era, picked at random, every time you open Katsudō.{appearance.theme === 'shuffle' ? ` Now: ${THEMES.find((t) => t.id === resolveTheme('shuffle'))?.name}.` : ''}</span>
           </button>
+          <button type="button" className={`theme-card${appearance.theme === 'daynight' ? ' is-on' : ''}`}
+            aria-pressed={appearance.theme === 'daynight'} onClick={() => set({ theme: 'daynight' }, 'theme', 'daynight')}>
+            <div className="theme-swatches">{[...eraOf(clock.day).swatches, ...eraOf(clock.night).swatches].map((c, i) => <i key={i} style={{ background: c }} />)}</div>
+            <div className="row"><span className="text-strong">Day and night</span><span className="data-sm theme-era">By the clock</span></div>
+            <span className="text-small muted">{eraOf(clock.day).name} from {clock.dayAt}, {eraOf(clock.night).name} from {clock.nightAt}.</span>
+          </button>
         </div>
+        {appearance.theme === 'daynight' && (
+          <div className="dn-row">
+            <span className="dn-pair">
+              <label className="text-body" htmlFor="dn-day">By day</label>
+              <select id="dn-day" value={clock.day} onChange={(e) => setClock({ day: e.target.value }, 'theme_day', e.target.value)}>
+                {THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <label className="text-body" htmlFor="dn-day-at">from</label>
+              <input id="dn-day-at" type="time" value={clock.dayAt} onChange={(e) => setClock({ dayAt: e.target.value }, 'day_at', e.target.value)} />
+            </span>
+            <span className="dn-pair">
+              <label className="text-body" htmlFor="dn-night">By night</label>
+              <select id="dn-night" value={clock.night} onChange={(e) => setClock({ night: e.target.value }, 'theme_night', e.target.value)}>
+                {THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <label className="text-body" htmlFor="dn-night-at">from</label>
+              <input id="dn-night-at" type="time" value={clock.nightAt} onChange={(e) => setClock({ nightAt: e.target.value }, 'night_at', e.target.value)} />
+            </span>
+          </div>
+        )}
       </Panel>
 
       <div className="split-even">
@@ -81,10 +118,10 @@ export function SettingsView({ status, appearance, onAppearance }: {
             <Switch checked={appearance.theme === 'shuffle'} label="Shuffle eras"
               hint="A new era, at random, every time you open Katsudō from the tray or the taskbar. Off keeps the era you're on."
               onChange={(v) => { const keep = resolveTheme(appearance.theme); set({ theme: v ? 'shuffle' : keep }, 'theme', v ? 'shuffle' : keep); }} />
-            <Switch defaultChecked={appearance.motion} label="Animations"
+            <Switch checked={appearance.motion} label="Animations"
               hint="The era's moving art. Paused whenever the window is hidden, so it costs nothing in the tray."
               onChange={(v) => set({ motion: v }, 'motion', String(v))} />
-            <Switch defaultChecked={appearance.welcome} label="Welcome on launch"
+            <Switch checked={appearance.welcome} label="Welcome on launch"
               hint="The era's short intro when Katsudō opens. Any key or click skips it."
               onChange={(v) => set({ welcome: v }, 'welcome', String(v))} />
           </div>
@@ -138,6 +175,8 @@ export function SettingsView({ status, appearance, onAppearance }: {
           </div>
         </Panel>
       </div>
+
+      <GoalsPanel settings={data} />
 
       <Panel title="Data">
         <div className="settings-list">

@@ -156,7 +156,7 @@ export function Rhythm() {
   const [live, setLive] = useState<RhythmLive | null>(null);
   useEffect(() => {
     let on = true;
-    const tick = () => api.rhythmLive().then((l) => { if (on) setLive(l); }).catch(() => {});
+    const tick = () => { if (!document.hidden) api.rhythmLive().then((l) => { if (on) setLive(l); }).catch(() => {}); };
     tick();
     const id = window.setInterval(tick, 250);
     return () => { on = false; window.clearInterval(id); };

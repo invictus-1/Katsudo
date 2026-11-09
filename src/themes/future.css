@@ -25,7 +25,7 @@
 .an-cloud-1 { left: 46%; top: 12%; }
 .an-cloud-2 { left: 64%; top: 34%; width: clamp(80px, 7vw, 140px); animation-duration: 22s; animation-direction: alternate-reverse; }
 @keyframes an-drift { to { transform: translateX(60px); } }
-.an-city { position: absolute; left: 40%; right: clamp(250px, 17vw, 400px); bottom: 0; height: 36%; display: flex; align-items: flex-end; gap: 4px; }
+.an-city { position: absolute; left: 40%; right: var(--live-gap); bottom: 0; height: 36%; display: flex; align-items: flex-end; gap: 4px; }
 .an-city i { flex: 1; background: #6a4bd6; border: 2px solid #2a1f3d; border-bottom: 0; border-radius: 3px 3px 0 0;
   box-shadow: inset -8px 0 0 #5236b8; }
 .an-petals i { position: absolute; top: -10%; width: calc(10px * var(--s)); height: calc(7px * var(--s)); border-radius: 60% 0 60% 0; background: #ff9ab3; border: 1px solid #d63362;
@@ -66,10 +66,13 @@
 .hero.hero-starship { background: #000; border: 0; }
 .hero-starship .hero-live { background: #000c; }
 .ss { position: absolute; inset: 0; }
-.ss-view { position: absolute; left: 44%; right: calc(clamp(250px, 17vw, 400px) + 30px); top: 30%; bottom: 30%; overflow: hidden; border-radius: 6px; background: radial-gradient(ellipse at 50% 50%, #101030, #000 70%); }
+.ss-view { position: absolute; left: 44%; right: calc(var(--live-gap) + 30px); top: 30%; bottom: 30%; overflow: hidden; border-radius: 6px; background: radial-gradient(ellipse at 50% 50%, #101030, #000 70%); }
 .ss-view i { position: absolute; right: -60px; height: 1.5px; border-radius: 1px; background: linear-gradient(90deg, transparent, #cfd8ff); animation: ss-warp 1.2s linear infinite; }
 @keyframes ss-warp { from { transform: translateX(0); } to { transform: translateX(-1100px); } }
-.ss-frame { position: absolute; left: 40%; right: calc(clamp(250px, 17vw, 400px) + 20px); top: 12%; bottom: 12%; }
+.ss-data { position: absolute; right: 0; top: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, auto); align-content: center; gap: 5px 14px; padding: 0 16px 0 56px;
+  background: linear-gradient(90deg, transparent, #000 40%); font: 700 12px/1 "Antonio", sans-serif; letter-spacing: .12em; color: #9ab8ff; text-align: right; }
+.ss-data span:nth-child(3n) { color: #ff9c3d; } .ss-data span:nth-child(5n) { color: #cc6699; }
+.ss-frame { position: absolute; left: 40%; right: calc(var(--live-gap) + 20px); top: 12%; bottom: 12%; }
 .ss-top, .ss-bottom { position: absolute; left: 40px; right: 0; display: flex; gap: 6px; height: 22px; }
 .ss-top { top: 0; } .ss-bottom { bottom: 0; }
 .ss-pill { display: inline-flex; align-items: center; padding: 0 12px; border-radius: 0; font: 700 13px/1 "Antonio", sans-serif; letter-spacing: .12em; color: #000; white-space: nowrap; }

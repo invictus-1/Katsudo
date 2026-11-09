@@ -2,7 +2,7 @@
    drawn again below it, flipped, blurred and rippling, as its reflection in the bay. Everything
    moving is a whole element under transform, never a scrolling stripe pattern. */
 .hero.hero-cyberpunk { background: #07060c; border-color: #5b4d8a; }
-.cy { position: absolute; inset: 0; overflow: hidden; --cy-right: clamp(220px, 15vw, 370px); }
+.cy { position: absolute; inset: 0; overflow: hidden; --cy-right: calc(var(--live-gap) - 30px); }
 .cy-sky { position: absolute; inset: 0 0 40% 0; background:
   radial-gradient(ellipse 60% 80% at 62% 100%, #ff2a6d66, transparent 70%),
   radial-gradient(ellipse 40% 60% at 82% 110%, #e8202a55, transparent 70%),

@@ -1,5 +1,5 @@
 export type ThemeId = 'ronin' | 'ukiyoe' | 'steampunk' | 'ramen' | 'phosphor' | 'arcade' | 'synthwave' | 'anime' | 'beige' | 'cyberpunk' | 'starship' | 'signal' | 'dark' | 'light' | 'vapor' | 'vapornight';
-export type ThemeChoice = ThemeId | 'mixtape' | 'shuffle';
+export type ThemeChoice = ThemeId | 'mixtape' | 'shuffle' | 'daynight';
 
 export interface ThemeInfo {
   id: ThemeId;
@@ -44,8 +44,28 @@ export function reshuffle(): ThemeId {
   return shuffled;
 }
 
+/** "Day and night": one era by day, another by night, and when each begins ("HH:MM"). */
+export interface DayNight { day: string; night: string; dayAt: string; nightAt: string }
+export const DAY_NIGHT: DayNight = { day: 'light', night: 'dark', dayAt: '07:00', nightAt: '19:00' };
+let dayNight = DAY_NIGHT;
+export function setDayNight(next: DayNight) {
+  dayNight = next;
+}
+const minutes = (hhmm: string, fallback: number) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
+};
+/** Whether it is day by those two times. Night may begin before midnight or after it. */
+export function isDay(cfg: DayNight, now = new Date()): boolean {
+  const t = now.getHours() * 60 + now.getMinutes();
+  const day = minutes(cfg.dayAt, 7 * 60);
+  const night = minutes(cfg.nightAt, 19 * 60);
+  return day <= night ? t >= day && t < night : t >= day || t < night;
+}
+
 export function resolveTheme(choice: string): ThemeId {
   if (choice === 'shuffle') return shuffled ?? reshuffle();
+  if (choice === 'daynight') return resolveTheme(isDay(dayNight) ? dayNight.day : dayNight.night);
   if (choice === 'mixtape') {
     const d = new Date();
     const dayNumber = Math.floor((d.getTime() - d.getTimezoneOffset() * 60_000) / 86_400_000);

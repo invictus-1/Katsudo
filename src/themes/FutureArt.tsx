@@ -46,9 +46,13 @@ export function AnimeArt() {
 const WARP = Array.from({ length: 26 }, (_, i) => ({ y: (i * 37) % 100, d: 0.9 + (i % 5) * 0.35, delay: -(i * 0.23), w: 40 + (i % 4) * 30 }));
 
 export function StarshipArt({ keysToday, peak }: { keysToday: number; peak: number }) {
+  const seed = episode();
   return (
     <div className="ss">
-      <div className="ss-view">{WARP.map((s, i) => <i key={i} style={{ top: `${s.y}%`, width: s.w, animationDuration: `${s.d}s`, animationDelay: `${s.delay}s` }} />)}</div>
+      <div className="ss-view">
+        {WARP.map((s, i) => <i key={i} style={{ top: `${s.y}%`, width: s.w, animationDuration: `${s.d}s`, animationDelay: `${s.delay}s` }} />)}
+        <div className="ss-data">{Array.from({ length: 12 }, (_, i) => <span key={i}>{String((seed * (i + 7) * 7919) % 10000).padStart(4, '0')}</span>)}</div>
+      </div>
       <div className="ss-frame">
         <div className="ss-top"><span className="ss-pill tone-amber">STARDATE {stardate()}</span><span className="ss-pill tone-sky">DECK 04</span><span className="ss-bar" /></div>
         <div className="ss-elbow" />
@@ -149,10 +153,15 @@ export function SignalArt({ keysToday, kps }: { keysToday: number; kps: number }
 
 export function VaporArt({ hourly }: { hourly: number[] }) {
   const peak = Math.max(1, ...hourly);
+  const top = Math.max(0, ...hourly);
+  const d = new Date();
+  const dayDone = Math.round(((d.getHours() * 60 + d.getMinutes()) / 1440) * 100);
   return (
     <div className="vp">
       <i className="vp-blob is-a" /><i className="vp-blob is-b" /><i className="vp-blob is-c" />
       <div className="vp-card">
+        <div className="vp-ring" style={{ '--p': `${dayDone}%` } as CSSProperties}>{dayDone}%</div>
+        {top > 0 && <div className="vp-pill">Busiest at {String(hourly.indexOf(top)).padStart(2, '0')}:00</div>}
         <div className="vp-card-label">Today, hour by hour</div>
         <div className="vp-bars">{hourly.map((v, i) => <i key={i} style={{ height: `${Math.max(4, (v / peak) * 100)}%` }} />)}</div>
       </div>

@@ -6,6 +6,7 @@ mod compare;
 mod db;
 mod elevation;
 mod flow;
+mod goals;
 mod hooks;
 mod import;
 mod keys;
@@ -13,6 +14,7 @@ mod queries;
 mod overlay;
 mod rhythm;
 mod search;
+mod session;
 mod tags;
 mod wrapped;
 mod tracker;
@@ -273,6 +275,27 @@ async fn nudge_preview(app: AppHandle) {
     breaks::preview(&app);
 }
 
+/// Goals and limits, with how far along each is on a day.
+#[tauri::command]
+fn get_goals(state: State<AppState>, day: String) -> CmdResult<goals::View> {
+    let conn = state.0.read.lock().map_err(err)?;
+    goals::view(&conn, &day, &live(&state.0)).map_err(err)
+}
+
+/// Show a goal note now, to see what it looks like. Async, so it is off the main thread.
+#[tauri::command]
+async fn goal_preview(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    goals::preview(&app, &state.0.read);
+    Ok(())
+}
+
+/// "HH:MM" as minutes into the day.
+fn clock(s: &str) -> Option<u32> {
+    let (h, m) = s.split_once(':')?;
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
 /// Write a CSV the page built (a tag report) to the path the user chose.
 #[tauri::command]
 fn save_csv(path: String, data: String) -> CmdResult<()> {
@@ -340,6 +363,22 @@ struct Live {
     peak_kps: u64,
 }
 
+/// Today's stored key and click totals. They only change when the tracker stores a batch (the
+/// flush counter moves) or, rarely, when an import lands, so between flushes the answer is
+/// remembered instead of being asked of the database ten times a second.
+fn stored_totals(conn: &Connection, today: &str, seq: u64) -> anyhow::Result<(i64, i64)> {
+    static LAST: Mutex<Option<(String, u64, std::time::Instant, (i64, i64))>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((day, at_seq, at, totals)) = last.as_ref() {
+        if day == today && *at_seq == seq && at.elapsed() < std::time::Duration::from_secs(3) {
+            return Ok(*totals);
+        }
+    }
+    let totals = queries::input_totals(conn, today)?;
+    *last = Some((today.to_string(), seq, std::time::Instant::now(), totals));
+    Ok(totals)
+}
+
 /// Today's exact key and click totals (stored + not yet stored) and keys per second.
 /// Cheap enough to poll ten times a second.
 #[tauri::command]
@@ -347,7 +386,7 @@ fn get_live(state: State<AppState>) -> CmdResult<Live> {
     use hooks::{FLUSH_SEQ, KPS, PEAK_KPS, UNFLUSHED_CLICKS, UNFLUSHED_KEYS};
     let today = db::today();
     let conn = state.0.read.lock().map_err(err)?;
-    let mut last = (0, 0);
+    let mut last = None;
     for _ in 0..8 {
         let seq = FLUSH_SEQ.load(Ordering::SeqCst);
         if seq % 2 == 1 {
@@ -355,12 +394,20 @@ fn get_live(state: State<AppState>) -> CmdResult<Live> {
             continue;
         }
         let (uk, uc) = (UNFLUSHED_KEYS.load(Ordering::SeqCst), UNFLUSHED_CLICKS.load(Ordering::SeqCst));
-        let (dk, dc) = queries::input_totals(&conn, &today).map_err(err)?;
-        last = (dk + uk, dc + uc);
+        let (dk, dc) = stored_totals(&conn, &today, seq).map_err(err)?;
+        last = Some((dk + uk, dc + uc));
         if FLUSH_SEQ.load(Ordering::SeqCst) == seq {
             break;
         }
     }
+    // A flush that outlasted every try: a figure a few keys out beats a zero on screen.
+    let last = match last {
+        Some(v) => v,
+        None => {
+            let (dk, dc) = queries::input_totals(&conn, &today).map_err(err)?;
+            (dk + UNFLUSHED_KEYS.load(Ordering::SeqCst), dc + UNFLUSHED_CLICKS.load(Ordering::SeqCst))
+        }
+    };
     Ok(Live {
         keys_today: last.0,
         clicks_today: last.1,
@@ -475,6 +522,15 @@ struct Settings {
     break_minutes: i64,
     /// Finger maps (JSON): preset, mouse hand, per-app presets, per-key fingers.
     hands: String,
+    /// Goals and limits: on at all, notes above the tray, and the list (JSON, goals.rs).
+    goals_on: bool,
+    goal_notes: bool,
+    goals: String,
+    /// The "Day and night" era: the two eras and when each begins ("HH:MM").
+    theme_day: String,
+    theme_night: String,
+    day_at: String,
+    night_at: String,
 }
 
 #[tauri::command]
@@ -496,6 +552,13 @@ fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
         break_nudges: db::get_bool(&conn, "break_nudges", false),
         break_minutes: breaks::minutes(&conn),
         hands: db::get_setting(&conn, "hands").unwrap_or_else(|| "{}".into()),
+        goals_on: goals::enabled(&conn),
+        goal_notes: db::get_bool(&conn, "goal_notes", true),
+        goals: serde_json::to_string(&goals::list(&conn)).map_err(err)?,
+        theme_day: db::get_setting(&conn, "theme_day").unwrap_or_else(|| "light".into()),
+        theme_night: db::get_setting(&conn, "theme_night").unwrap_or_else(|| "dark".into()),
+        day_at: db::get_setting(&conn, "day_at").filter(|v| clock(v).is_some()).unwrap_or_else(|| "07:00".into()),
+        night_at: db::get_setting(&conn, "night_at").filter(|v| clock(v).is_some()).unwrap_or_else(|| "19:00".into()),
     })
 }
 
@@ -529,6 +592,13 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
         "flow_skip" => {
             serde_json::from_str::<Vec<i64>>(&value).map_err(err)?;
         }
+        "goals" => {
+            goals::parse(&value)?;
+        }
+        "day_at" | "night_at" => {
+            clock(&value).ok_or("That is not a time of day.")?;
+        }
+        "goals_on" | "goal_notes" | "theme_day" | "theme_night" => {}
         "nightly_backup" | "theme" | "ui_scale" | "welcome" | "motion" | "roadmap" => {}
         _ => return Err(format!("unknown setting {key}")),
     }
@@ -865,9 +935,11 @@ fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection
                 (db::get_bool(&c, "update_weekly", false), db::get_setting(&c, "update_last").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
             };
             if on && db::now_secs() - last >= 7 * 86400 {
-                let _ = updates::check();
-                if let Ok(c) = write.lock() {
-                    let _ = db::set_setting(&c, "update_last", &db::now_secs().to_string());
+                // Offline or GitHub unreachable: look again next time round, not next week.
+                if updates::check().is_ok() {
+                    if let Ok(c) = write.lock() {
+                        let _ = db::set_setting(&c, "update_last", &db::now_secs().to_string());
+                    }
                 }
             }
             std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
@@ -910,7 +982,7 @@ fn get_pcs(state: State<AppState>) -> CmdResult<Pcs> {
     let (f, l) = range(db::THIS_PC);
     let this = Pc { device: db::THIS_PC.into(), name, first_day: f, last_day: l, imported_at: None };
     let rows: Vec<(String, String, i64)> = conn
-        .prepare("SELECT device, MIN(label), MAX(created_at) FROM source WHERE device LIKE 'pc:%' GROUP BY device ORDER BY MAX(created_at) DESC")
+        .prepare("SELECT device, MIN(label), MAX(created_at) FROM source WHERE device LIKE 'pc:%' AND kind = 'katsudo' GROUP BY device ORDER BY MAX(created_at) DESC")
         .map_err(err)?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .map_err(err)?
@@ -953,14 +1025,21 @@ async fn remove_pc(state: State<'_, AppState>, device: String) -> CmdResult<()> 
         {
             let conn = s.write.lock().unwrap();
             let tx = conn.unchecked_transaction()?;
-            let ids: Vec<i64> = tx.prepare("SELECT id FROM source WHERE device = ?1")?.query_map([&device], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let ids: Vec<i64> = tx.prepare("SELECT id FROM source WHERE device = ?1 AND kind = ?2")?.query_map(params![device, import::katsudo::KIND], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             for id in ids {
                 for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE source = ?1"), [id])?;
                 }
                 tx.execute("DELETE FROM source WHERE id = ?1", [id])?;
             }
+            // A WhatPulse account's rows for the same PC are a different import: they stay, as a
+            // computer of their own again.
+            tx.execute("UPDATE source SET device = 'whatpulse:from-' || id WHERE device = ?1", [&device])?;
+            db::mark_titles_stale(&tx)?;
             tx.execute("DELETE FROM meta WHERE key = ?1", [format!("sync_seen:{device}")])?;
+            // Tag and flow totals only notice new segments: have them worked out again.
+            tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('tag_rollup_version', '-1')", [])?;
+            tx.execute("DELETE FROM meta WHERE key = 'flow_rollup_key'", [])?;
             tx.commit()?;
         }
         search::refresh_soon(s.db_path.clone(), s.write.clone());
@@ -1010,7 +1089,7 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
         let shown = path.to_string_lossy().into_owned();
         let done = run_import_job(app, s, import::katsudo::KIND, |ctx| {
             ctx.report("Backing up Katsudō first", 0, 1)?;
-            backup::run(&s.db_path, &s.data_dir, "pre-import")?;
+            backup::run(&s.db_path, &s.data_dir, "pre-sync")?;
             let mut conn = db::open(&s.db_path)?;
             conn.busy_timeout(std::time::Duration::from_secs(30))?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1164,7 +1243,16 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<(
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut conn = s.write.lock().map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        backup::restore(&mut conn, &s.db_path, &s.data_dir, &file)
+        let done = backup::restore(&mut conn, &s.db_path, &s.data_dir, &file);
+        // Whatever happened, the tracker must not trust the ids it remembers.
+        s.control.restored.fetch_add(1, Ordering::SeqCst);
+        // The snapshot has its own settings: track by those from here on.
+        let fresh = tracker::Control::from_settings(&conn);
+        s.control.idle_threshold_secs.store(fresh.idle_threshold_secs.load(Ordering::Relaxed), Ordering::Relaxed);
+        s.control.track_titles.store(fresh.track_titles.load(Ordering::Relaxed), Ordering::Relaxed);
+        s.control.track_input.store(fresh.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
+        s.control.presence_aware.store(fresh.presence_aware.load(Ordering::Relaxed), Ordering::Relaxed);
+        done
     })
     .await
     .map_err(err)?
@@ -1476,7 +1564,13 @@ fn main() {
         let (Some(f), Some(sig)) = (args.get(2), args.get(3)) else { std::process::exit(2) };
         let data = std::fs::read(f).expect("file");
         let sig = std::fs::read_to_string(sig).expect("sig");
-        println!("{}", match updates::verify(&data, &sig) { Ok(()) => "signature OK".to_string(), Err(e) => format!("refused: {e}") });
+        println!("{}", match updates::verify(&data, &sig) {
+            Ok(comment) => match updates::signed_version(&comment) {
+                Some(v) => format!("signature OK, signed as version {v}"),
+                None => "refused: signed by the key, but not as a Katsudō installer (the file must be named Katsudo-Setup-<version>.exe when it is signed)".to_string(),
+            },
+            Err(e) => format!("refused: {e}"),
+        });
         return;
     }
     if args.get(1).map(String::as_str) == Some("presencetest") {
@@ -1699,6 +1793,8 @@ fn main() {
             let db_path = data_dir.join("katsudo.db");
             let write = db::open(&db_path)?;
             db::migrate(&write)?;
+            // Nothing is tracking yet, so no title is half way to being stored.
+            let _ = db::prune_titles(&write);
             let _ = write.execute_batch("PRAGMA optimize;");
             let read = db::open(&db_path)?;
             let control = Arc::new(tracker::Control::from_settings(&read));
@@ -1727,7 +1823,9 @@ fn main() {
                 rhythm::start(write.clone());
                 overlay::start();
                 tracker::start(write.clone(), control.clone());
+                session::start(control.clone());
                 breaks::start(app.handle().clone(), control.clone(), read.clone());
+                goals::start(app.handle().clone(), control.clone(), read.clone());
                 backup::start_scheduler(db_path.clone(), data_dir.clone(), read.clone());
             }
 
@@ -1825,6 +1923,8 @@ fn main() {
             get_nudge,
             nudge_respond,
             nudge_preview,
+            get_goals,
+            goal_preview,
             save_csv,
             save_png,
             search_history,

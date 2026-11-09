@@ -5,6 +5,7 @@ import { bucketMax, useLive } from '../live';
 import { Hero } from '../themes/Hero';
 import type { ThemeId } from '../themes/themes';
 import { DayTimeline } from './DayTimeline';
+import { GoalsToday } from './Goals';
 import { openReceipt } from './Receipt';
 import { HourBars } from './Widgets';
 
@@ -67,6 +68,7 @@ function TodayBody({ data, theme, keys, bootedAt }: { data: DayView; theme: Them
             value={(t.uptime_ms / 3_600_000).toFixed(1)} unit="h" data={series((d) => d.uptime_ms)} />
         </div>
       </div>
+      <GoalsToday day={data.day} />
       {empty ? (
         <Panel>
           <div className="empty">

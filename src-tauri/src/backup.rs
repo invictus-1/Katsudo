@@ -64,9 +64,20 @@ pub fn export_to(db_path: &Path, dest: &Path) -> Result<()> {
 }
 
 pub fn run(db_path: &Path, data_dir: &Path, kind: &str) -> Result<BackupInfo> {
+    run_keeping(db_path, data_dir, kind, None)
+}
+
+/// As `run`, but the snapshot named `protect` survives the pruning that follows.
+fn run_keeping(db_path: &Path, data_dir: &Path, kind: &str, protect: Option<&str>) -> Result<BackupInfo> {
     std::fs::create_dir_all(dir(data_dir))?;
     let now = Local::now();
-    let file = format!("katsudo-{}-{kind}.db", now.format("%Y%m%d-%H%M%S"));
+    // Two snapshots in one second get different names; VACUUM INTO refuses an existing file.
+    let mut file = format!("katsudo-{}-{kind}.db", now.format("%Y%m%d-%H%M%S"));
+    let mut n = 1;
+    while dir(data_dir).join(&file).exists() {
+        n += 1;
+        file = format!("katsudo-{}-{n}-{kind}.db", now.format("%Y%m%d-%H%M%S"));
+    }
     let path = dir(data_dir).join(&file);
 
     let src = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -88,7 +99,7 @@ pub fn run(db_path: &Path, data_dir: &Path, kind: &str) -> Result<BackupInfo> {
     };
     let mut items = list(data_dir);
     items.insert(0, info.clone());
-    let items = prune(data_dir, items);
+    let items = prune(data_dir, items, protect);
     save_index(data_dir, &items)?;
     Ok(info)
 }
@@ -107,16 +118,22 @@ fn verify(path: &Path) -> Result<()> {
 }
 
 /// Keep the newest snapshot per day for 14 days and per week for 8 weeks, plus the
-/// three newest safety snapshots (pre-import, pre-restore). Delete the rest.
-fn prune(data_dir: &Path, items: Vec<BackupInfo>) -> Vec<BackupInfo> {
+/// three newest safety snapshots (pre-import, pre-restore) and the newest one taken before a
+/// sync, which happens every few hours and must not push the others out. Delete the rest.
+fn prune(data_dir: &Path, items: Vec<BackupInfo>, protect: Option<&str>) -> Vec<BackupInfo> {
     let mut keep = Vec::new();
     let (mut days, mut weeks) = (HashSet::new(), HashSet::new());
-    let (mut safety, mut weekly) = (0, 0);
+    let (mut safety, mut sync, mut weekly) = (0, 0, 0);
     for b in items {
         let dt = Local.timestamp_opt(b.created_at, 0).single().unwrap_or_else(Local::now);
         let day = dt.date_naive();
         let week = (dt.iso_week().year(), dt.iso_week().week());
-        let keep_it = if b.kind.starts_with("pre-") {
+        let keep_it = if protect == Some(b.file.as_str()) {
+            true
+        } else if b.kind == "pre-sync" {
+            sync += 1;
+            sync <= 1
+        } else if b.kind.starts_with("pre-") {
             safety += 1;
             safety <= 3
         } else if days.len() < 14 && days.insert(day) {
@@ -144,9 +161,16 @@ pub fn restore(write: &mut Connection, db_path: &Path, data_dir: &Path, file: &s
     }
     let path = dir(data_dir).join(file);
     verify(&path)?;
-    run(db_path, data_dir, "pre-restore")?;
+    run_keeping(db_path, data_dir, "pre-restore", Some(file))?;
+    // Opening a missing file would create an empty one and restore that: look again.
+    if !path.is_file() {
+        return Err(anyhow!("the snapshot {file} is no longer there"));
+    }
+    verify(&path)?;
     write.restore(DatabaseName::Main, &path, None::<fn(rusqlite::backup::Progress)>)?;
     write.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    // An older snapshot may predate columns this version reads.
+    crate::db::migrate(write)?;
     Ok(())
 }
 
@@ -171,4 +195,53 @@ pub fn start_scheduler(db_path: PathBuf, data_dir: PathBuf, read: Arc<Mutex<Conn
             }
         })
         .expect("spawn backup scheduler");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> (std::path::PathBuf, std::path::PathBuf, Connection) {
+        let data = std::env::temp_dir().join(format!("katsudo-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let db_path = data.join("katsudo.db");
+        let conn = crate::db::open(&db_path).unwrap();
+        crate::db::migrate(&conn).unwrap();
+        (data, db_path, conn)
+    }
+
+    /// Restoring the oldest safety snapshot used to prune it first (the snapshot taken before
+    /// the restore made one too many), and an empty file was then restored over everything.
+    #[test]
+    fn restoring_the_oldest_safety_snapshot_keeps_it_and_the_data() {
+        let (data, db_path, mut conn) = scratch("restore");
+        conn.execute("INSERT INTO meta (key, value) VALUES ('marker', 'first')", []).unwrap();
+        let oldest = run(&db_path, &data, "pre-import").unwrap();
+        conn.execute("UPDATE meta SET value = 'later' WHERE key = 'marker'", []).unwrap();
+        // The same second, the same kind: each still gets a file of its own.
+        run(&db_path, &data, "pre-import").unwrap();
+        run(&db_path, &data, "pre-import").unwrap();
+        restore(&mut conn, &db_path, &data, &oldest.file).unwrap();
+        let marker: String = conn.query_row("SELECT value FROM meta WHERE key = 'marker'", [], |r| r.get(0)).unwrap();
+        assert_eq!(marker, "first");
+        assert!(dir(&data).join(&oldest.file).exists());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn sync_snapshots_do_not_push_out_safety_ones() {
+        let (data, db_path, conn) = scratch("prune");
+        run(&db_path, &data, "pre-import").unwrap();
+        run(&db_path, &data, "pre-restore").unwrap();
+        for _ in 0..4 {
+            run(&db_path, &data, "pre-sync").unwrap();
+        }
+        let kinds: Vec<String> = list(&data).into_iter().map(|b| b.kind).collect();
+        assert_eq!(kinds.iter().filter(|k| *k == "pre-sync").count(), 1);
+        assert_eq!(kinds.iter().filter(|k| *k == "pre-import" || *k == "pre-restore").count(), 2);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&data);
+    }
 }

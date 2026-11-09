@@ -50,6 +50,8 @@ pub struct Control {
     /// Set to ask the tracker for a final flush; it sets `flushed` when done and stops.
     pub quit: AtomicBool,
     pub flushed: AtomicBool,
+    /// Counts restores. The database under the tracker was replaced: ids it remembers are stale.
+    pub restored: AtomicU64,
 }
 
 impl Control {
@@ -64,6 +66,7 @@ impl Control {
             live: Mutex::new(Live::default()),
             quit: AtomicBool::new(false),
             flushed: AtomicBool::new(false),
+            restored: AtomicU64::new(0),
         }
     }
 
@@ -128,15 +131,18 @@ impl State {
         }
     }
 
-    fn cut_long(&mut self, now: i64) {
+    /// Store what is open so far and carry on from `at`. While you may be on your way to
+    /// being away, `at` is the last input rather than now: if the away threshold is reached,
+    /// the time since then still gets taken back, as it would have been without the cut.
+    fn cut_long(&mut self, now: i64, at: i64) {
         let today_start = db::day_bounds(&db::today()).map(|b| b.0).unwrap_or(0);
         for slot in [&mut self.activity, &mut self.app, &mut self.doc] {
             if let Some(s) = slot {
-                if now - s.start >= CUT_EVERY || s.start < today_start {
+                if (now - s.start >= CUT_EVERY || s.start < today_start) && at > s.start {
                     let mut closed = *s;
-                    closed.end = now;
+                    closed.end = at;
                     push_split(&mut self.pending.segs, closed);
-                    s.start = now;
+                    s.start = at;
                 }
             }
         }
@@ -179,11 +185,22 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
     // Calls and videos: last checked, the answer, and the last moment one kept you present.
     let (mut presence_checked, mut presence, mut present_until) = (0i64, false, 0i64);
 
+    let mut restored = control.restored.load(Ordering::SeqCst);
     loop {
         std::thread::sleep(TICK);
         let now = db::now_secs();
         let gap = now - last_tick;
         last_tick = now;
+
+        // A backup was restored: app and title ids may mean something else now. Start over.
+        let r = control.restored.load(Ordering::SeqCst);
+        if r != restored {
+            restored = r;
+            st.app_ids.clear();
+            st.title_ids.clear();
+            (st.activity, st.app, st.doc) = (None, None, None);
+            st.pending.segs.clear();
+        }
 
         let paused = control.is_paused(now);
         if !paused && control.paused_until.load(Ordering::Relaxed) != 0 {
@@ -240,6 +257,10 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                             } else {
                                 st.close(LANE_DOC, now);
                             }
+                        } else {
+                            // The app couldn't be looked up: don't credit this time to the last one.
+                            st.close(LANE_APP, now);
+                            st.close(LANE_DOC, now);
                         }
                     }
                     None => {
@@ -259,7 +280,10 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                     st.ensure(LANE_ACTIVITY, 0, None, now);
                 }
             }
-            st.cut_long(now);
+            // Active on input alone: cut where input stopped. Kept present by a call or a video,
+            // or already away: cut now.
+            let cut_at = if active && idle < threshold { now - idle as i64 } else { now };
+            st.cut_long(now, cut_at);
             let (day, hour) = db::local_day_hour(now);
             *st.pending.uptime.entry((day, hour)).or_default() += gap.clamp(0, 5) * 1000;
         }

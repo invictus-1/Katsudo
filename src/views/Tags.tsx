@@ -61,8 +61,8 @@ export function TagsView({ firstDay }: { firstDay: string | null }) {
     if (wasBuilding.current && !building) setVersion((v) => v + 1);
     wasBuilding.current = building;
     if (!building) return;
-    const t = window.setTimeout(() => setup.reload(), 1000);
-    return () => window.clearTimeout(t);
+    const t = window.setInterval(() => setup.reload(), 1000);
+    return () => window.clearInterval(t);
   }, [setup.data]);
 
   const persist = async (nextTags: Tag[], nextRules: TagRule[]) => {

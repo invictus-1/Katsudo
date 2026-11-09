@@ -1,8 +1,10 @@
 //! Updates, only when asked. "Check for updates" (or the optional weekly check, off by
 //! default) asks GitHub which release is newest; nothing about you or your data is sent, only
 //! the request itself. Installing downloads that release's installer and its signature, checks
-//! the signature against the key built into Katsudō (so a tampered download is refused), then
-//! starts the installer, which upgrades in place and keeps your data.
+//! the signature against the key built into Katsudō (so a tampered download is refused), and
+//! that it was signed as the very version on offer (so an older signed installer can't be
+//! passed off as the new one), then starts the installer, which upgrades in place and keeps
+//! your data.
 
 use anyhow::{anyhow, Context, Result};
 use base64::Engine;
@@ -37,7 +39,10 @@ fn agent() -> Result<ureq::Agent> {
     let tls = native_tls::TlsConnector::new()?;
     Ok(ureq::AgentBuilder::new()
         .tls_connector(std::sync::Arc::new(tls))
-        .timeout(std::time::Duration::from_secs(30))
+        // Per connect and per read: a whole-request limit fails the installer on a slow line.
+        .timeout_connect(std::time::Duration::from_secs(30))
+        .timeout_read(std::time::Duration::from_secs(30))
+        .timeout_write(std::time::Duration::from_secs(30))
         .user_agent(concat!("Katsudo/", env!("CARGO_PKG_VERSION")))
         .build())
 }
@@ -92,14 +97,34 @@ fn download(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
 }
 
 /// Check `data` against a signature file written by `tauri signer sign` (base64 of minisign's).
-pub fn verify(data: &[u8], signature_b64: &str) -> Result<()> {
+/// Returns the signature's trusted comment, which the key signs along with the file.
+pub fn verify(data: &[u8], signature_b64: &str) -> Result<String> {
     let b64 = base64::engine::general_purpose::STANDARD;
     let key_text = String::from_utf8(b64.decode(PUBLIC_KEY)?)?;
     let key_line = key_text.lines().last().context("public key")?;
     let key = minisign_verify::PublicKey::from_base64(key_line).map_err(|e| anyhow!("public key: {e}"))?;
     let sig_text = String::from_utf8(b64.decode(signature_b64.trim())?)?;
     let sig = minisign_verify::Signature::decode(&sig_text).map_err(|e| anyhow!("signature: {e}"))?;
-    key.verify(data, &sig, false).map_err(|_| anyhow!("The download's signature doesn't match Katsudō's key. It was not installed."))
+    key.verify(data, &sig, false).map_err(|_| anyhow!("The download's signature doesn't match Katsudō's key. It was not installed."))?;
+    Ok(sig.trusted_comment().to_string())
+}
+
+/// The version a signature was made for. `tauri signer sign` writes the signed file's name
+/// into the trusted comment ("timestamp:…\tfile:Katsudo-Setup-1.2.3.exe"), so the signature
+/// says which release it belongs to, not only that the file is ours.
+pub fn signed_version(comment: &str) -> Option<&str> {
+    comment.split('\t').find_map(|part| part.trim().strip_prefix("file:"))?.strip_prefix("Katsudo-Setup-")?.strip_suffix(".exe")
+}
+
+/// A release's installer: signed by Katsudō's key, as exactly the version on offer, and that
+/// version is later than this one. Without this, anyone able to change what a release serves
+/// could hand out an old installer with its own (genuine) signature and roll you back.
+fn verify_release(data: &[u8], signature_b64: &str, latest: &str) -> Result<()> {
+    let comment = verify(data, signature_b64)?;
+    match signed_version(&comment) {
+        Some(v) if v == latest && later(v, env!("CARGO_PKG_VERSION")) => Ok(()),
+        _ => Err(anyhow!("That download is signed by Katsudō, but not as version {latest}. It was not installed.")),
+    }
 }
 
 /// Download the newest release's installer, check its signature, and start it.
@@ -112,10 +137,22 @@ pub fn install(tmp: &Path) -> Result<()> {
     let agent = agent()?;
     let sig = String::from_utf8(download(&agent, &sig_url, 64 * 1024)?)?;
     let exe = download(&agent, &exe_url, MAX_INSTALLER)?;
-    verify(&exe, &sig)?;
+    verify_release(&exe, &sig, &update.latest)?;
     std::fs::create_dir_all(tmp)?;
     let path: PathBuf = tmp.join(format!("Katsudo-Setup-{}.exe", update.latest));
     std::fs::write(&path, &exe)?;
+    // Katsudō may be running as administrator and that folder is yours to write to: hold the
+    // file so nothing can change or swap it, and check what is really on disk, before it runs.
+    #[cfg(windows)]
+    let _held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).context("opening the installer")?;
+        let mut on_disk = Vec::new();
+        held.read_to_end(&mut on_disk)?;
+        verify_release(&on_disk, &sig, &update.latest)?;
+        held
+    };
     // The installer asks this copy to save and quit before it replaces it.
     std::process::Command::new(&path).spawn().context("starting the installer")?;
     Ok(())
@@ -136,5 +173,16 @@ mod tests {
     #[test]
     fn bad_signatures_are_refused() {
         assert!(verify(b"anything", "bm90IGEgc2lnbmF0dXJl").is_err());
+        assert!(verify_release(b"anything", "bm90IGEgc2lnbmF0dXJl", "99.0.0").is_err());
+    }
+
+    #[test]
+    fn a_signature_names_its_version() {
+        assert_eq!(signed_version("timestamp:1793744388\tfile:Katsudo-Setup-1.0.3.exe"), Some("1.0.3"));
+        assert_eq!(signed_version("file:Katsudo-Setup-2.10.0.exe"), Some("2.10.0"));
+        // Not an installer of ours, or no file named at all.
+        assert_eq!(signed_version("timestamp:1793744388\tfile:other.exe"), None);
+        assert_eq!(signed_version("timestamp:1793744388"), None);
+        assert_eq!(signed_version(""), None);
     }
 }

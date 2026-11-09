@@ -18,7 +18,7 @@ export function Backups({ dataDir }: { dataDir: string }) {
     setMessage(null);
     try {
       const b = await api.backupNow();
-      setMessage(b.verified ? `Backed up and verified: ${b.file}` : `Backed up, but verification failed: ${b.note}`);
+      setMessage(b.verified ? `Backed up and verified: ${b.file}` : `Backed up, but verification failed: ${b.note ?? 'the copy couldn’t be read back'}`);
     } catch (e) {
       setMessage(String(e));
     }
@@ -35,7 +35,9 @@ export function Backups({ dataDir }: { dataDir: string }) {
     setBusy(b.file);
     try {
       await api.restore(b.file);
-      setMessage(`Restored ${dateTime(b.created_at)}. The previous state was saved as a pre-restore backup.`);
+      setMessage(`Restored ${dateTime(b.created_at)}. The previous state was saved as a pre-restore backup. Reloading…`);
+      // Everything on screen, the era and settings included, was read from the old database.
+      window.setTimeout(() => window.location.reload(), 1500);
     } catch (e) {
       setMessage(String(e));
     }

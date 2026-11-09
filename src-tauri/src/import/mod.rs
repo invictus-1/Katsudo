@@ -167,6 +167,7 @@ pub fn replace_source(tx: &Connection, kind: &str, label: &str, path: &str) -> R
             tx.execute(&format!("DELETE FROM {table} WHERE source = ?1"), [id])?;
         }
         tx.execute("DELETE FROM source WHERE id = ?1", [id])?;
+        crate::db::mark_titles_stale(tx)?;
     }
     tx.execute(
         "INSERT INTO source (kind, label, path, created_at) VALUES (?1, ?2, ?3, ?4)",
