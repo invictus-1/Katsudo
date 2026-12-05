@@ -1,6 +1,6 @@
-//! Updates, only when asked. "Check for updates" (or the optional weekly check, off by
-//! default) asks GitHub which release is newest; nothing about you or your data is sent, only
-//! the request itself. Installing downloads that release's installer and its signature, checks
+//! Updates. Once a day (unless that is turned off in Settings), and whenever you press "Check
+//! for updates", Katsudō asks GitHub which release is newest; nothing about you or your data
+//! is sent, only the request itself. Nothing installs by itself. Installing downloads that release's installer and its signature, checks
 //! the signature against the key built into Katsudō (so a tampered download is refused), and
 //! that it was signed as the very version on offer (so an older signed installer can't be
 //! passed off as the new one), then starts the installer, which upgrades in place and keeps
@@ -32,7 +32,7 @@ pub struct Update {
     pub size: u64,
 }
 
-/// The newest release seen by the weekly check, for the status bar.
+/// The newest release a check found, for the status bar and the notice.
 pub static AVAILABLE: Mutex<Option<String>> = Mutex::new(None);
 
 fn agent() -> Result<ureq::Agent> {
@@ -54,6 +54,15 @@ fn version(v: &str) -> Vec<u64> {
 /// Is `a` a later version than `b`?
 pub fn later(a: &str, b: &str) -> bool {
     version(a) > version(b)
+}
+
+/// How long between the checks Katsudō makes by itself. A day, with slack: a PC switched on
+/// at nine every morning is asked every morning.
+const EVERY: i64 = 20 * 3600;
+
+/// Is such a check due? Also when the last one is dated in the future (the clock was set back).
+pub fn due(last: i64, now: i64) -> bool {
+    now - last >= EVERY || last > now
 }
 
 pub fn check() -> Result<Update> {
@@ -161,6 +170,15 @@ pub fn install(tmp: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_check_is_due_once_a_day() {
+        let now = 1_800_000_000;
+        assert!(due(0, now)); // never checked
+        assert!(!due(now - 3600, now));
+        assert!(due(now - 21 * 3600, now));
+        assert!(due(now + 86_400, now)); // the clock was set back
+    }
 
     #[test]
     fn versions_compare() {

@@ -57,7 +57,7 @@ export const ROADMAP: RoadmapItem[] = [
   { id: 'iso', stage: 'done', area: 'Rhythm', version: '1.0', title: 'ISO and other layouts', blurb: 'An ISO board (tall Enter, short Left Shift and the extra key), and keys shown and counted where they physically are on your Windows keyboard layout.' },
 
   // ---- planned ----
-  { id: 'signing', stage: 'done', area: 'Polish', version: '1.0', title: 'Signed installers and updates', blurb: 'Check for updates when you ask (or weekly, if you turn it on); every installer is signed and checked against Katsudō\'s key before it runs.' },
+  { id: 'signing', stage: 'done', area: 'Polish', version: '1.0', title: 'Signed installers and updates', blurb: 'Check for updates from Settings; every installer is signed and checked against Katsudō\'s key before it runs.' },
 
   // ---- planned: every idea approved for the road to 1.0 (Oct 2026) ----
   { id: 'aware', stage: 'done', area: 'Tracking', version: '1.0', title: 'Meeting and media awareness', blurb: 'A call (microphone or camera in use) or a video keeping the screen on counts as present, not away; break nudges wait for calls to end.' },
@@ -68,5 +68,6 @@ export const ROADMAP: RoadmapItem[] = [
   { id: 'weekly', stage: 'done', area: 'Insight', version: '1.5', title: 'Weekly statement', blurb: 'The receipt for a whole week: a line per day, the items and departments of the week, time in flow, and how it compares with the week before. Print it or save it as an image.' },
   { id: 'daynight', stage: 'done', area: 'Look & feel', version: '1.5', title: 'Day and night', blurb: 'One era by day and another by night, changing by the clock at the times you pick.' },
   { id: 'detail', stage: 'done', area: 'Look & feel', version: '1.5', title: 'Every era, more detailed', blurb: 'All sixteen eras gone over again: more in the art, the panels and the small touches, each in keeping with its own time.' },
+  { id: 'update-note', stage: 'done', area: 'Polish', version: '1.5', title: 'A note when an update is out', blurb: 'Katsudō asks GitHub once a day which version is newest and says so when you open it, with Install and Later. One switch in Settings turns it off.' },
   { id: 'checkup', stage: 'done', area: 'Polish', version: '1.5', title: 'A full check-up', blurb: 'Time that two sources both cover counts once, restoring a backup is safer, an update is checked against the very version on offer, and a setting that fails to save says so.' },
 ];

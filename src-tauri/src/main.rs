@@ -443,7 +443,7 @@ struct Status {
     version: String,
     /// When Windows last started (Unix seconds).
     booted_at: Option<i64>,
-    /// A newer version the weekly check found.
+    /// A newer version a check found.
     update: Option<String>,
 }
 
@@ -510,7 +510,7 @@ struct Settings {
     track_titles: bool,
     track_input: bool,
     presence_aware: bool,
-    update_weekly: bool,
+    update_auto: bool,
     nightly_backup: bool,
     theme: String,
     ui_scale: u32,
@@ -541,7 +541,7 @@ fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
         track_titles: db::get_bool(&conn, "track_titles", true),
         track_input: db::get_bool(&conn, "track_input", true),
         presence_aware: db::get_bool(&conn, "presence_aware", true),
-        update_weekly: db::get_bool(&conn, "update_weekly", false),
+        update_auto: update_auto(&conn),
         nightly_backup: db::get_bool(&conn, "nightly_backup", true),
         theme: db::get_setting(&conn, "theme").unwrap_or_else(|| "dark".into()),
         ui_scale: db::get_setting(&conn, "ui_scale").and_then(|v| v.parse().ok()).unwrap_or(100),
@@ -573,7 +573,12 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
         "track_titles" => c.track_titles.store(value == "true", Ordering::Relaxed),
         "track_input" => c.track_input.store(value == "true", Ordering::Relaxed),
         "presence_aware" => c.presence_aware.store(value == "true", Ordering::Relaxed),
-        "update_weekly" => {}
+        "update_auto" => {
+            // Turned off: what the last check found is not brought up again.
+            if value != "true" {
+                *updates::AVAILABLE.lock().unwrap() = None;
+            }
+        }
         "flow_minutes" => {
             value.parse::<i64>().ok().filter(|m| (5..=240).contains(m)).ok_or("Flow needs 5 to 240 minutes.")?;
         }
@@ -912,7 +917,7 @@ fn get_key_layout() -> KeyLayout {
 
 // ---- updates -----------------------------------------------------------------------
 
-/// Ask GitHub which release is newest (only when you ask, or weekly if you turned that on).
+/// Ask GitHub which release is newest: "Check for updates" in Settings.
 #[tauri::command]
 async fn check_update() -> CmdResult<updates::Update> {
     tauri::async_runtime::spawn_blocking(updates::check).await.map_err(err)?.map_err(err)
@@ -925,24 +930,41 @@ async fn install_update(state: State<'_, AppState>) -> CmdResult<()> {
     tauri::async_runtime::spawn_blocking(move || updates::install(&tmp)).await.map_err(err)?.map_err(err)
 }
 
-/// With "Check weekly" on: a check a few minutes after starting, then once a week.
+/// Whether Katsudō looks for a new version by itself. On unless turned off; an answer given
+/// to the earlier "Check once a week" switch still stands.
+fn update_auto(conn: &Connection) -> bool {
+    db::get_setting(conn, "update_auto").or_else(|| db::get_setting(conn, "update_weekly")).map_or(true, |v| v == "true")
+}
+
+/// Unless turned off in Settings: a check a minute after starting, then once a day. What it
+/// finds is kept, so the notice is there the next time Katsudō starts without asking again.
 fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection>>) {
     let _ = std::thread::Builder::new().name("katsudo-updates".into()).spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(300));
+        {
+            let c = read.lock().unwrap();
+            if update_auto(&c) {
+                let found = db::get_setting(&c, "update_found").filter(|v| updates::later(v, env!("CARGO_PKG_VERSION")));
+                if found.is_some() {
+                    *updates::AVAILABLE.lock().unwrap() = found;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(60));
         loop {
             let (on, last) = {
                 let c = read.lock().unwrap();
-                (db::get_bool(&c, "update_weekly", false), db::get_setting(&c, "update_last").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
+                (update_auto(&c), db::get_setting(&c, "update_last").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
             };
-            if on && db::now_secs() - last >= 7 * 86400 {
-                // Offline or GitHub unreachable: look again next time round, not next week.
-                if updates::check().is_ok() {
+            if on && updates::due(last, db::now_secs()) {
+                // Offline or GitHub unreachable: look again next time round, not tomorrow.
+                if let Ok(update) = updates::check() {
                     if let Ok(c) = write.lock() {
                         let _ = db::set_setting(&c, "update_last", &db::now_secs().to_string());
+                        let _ = db::set_setting(&c, "update_found", if update.newer { &update.latest } else { "" });
                     }
                 }
             }
-            std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+            std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     });
 }
@@ -1845,8 +1867,8 @@ fn main() {
                 import_cancel: AtomicBool::new(false),
                 scan_copy: Mutex::new(None),
             })));
-            // A sync folder, if set, is synced in the background, and the weekly update check runs
-            // if turned on (neither in demo mode, which records nothing).
+            // A sync folder, if set, is synced in the background, and the daily update check runs
+            // unless turned off (neither in demo mode, which records nothing).
             if !demo {
                 start_sync(app.handle().clone());
                 let st = app.state::<AppState>();

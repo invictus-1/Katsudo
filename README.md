@@ -8,11 +8,11 @@
 
 ## 🔒 Nothing leaves your PC
 
-- **No account, no cloud, no telemetry, no analytics.** Katsudō never phones home: it doesn't even check for updates unless you ask it to (or turn on a weekly check).
+- **No account, no cloud, no telemetry, no analytics.** The one thing Katsudō does by itself is ask GitHub, once a day, which version is newest, so it can tell you when an update is out. Nothing about you or your data goes with the question, nothing installs unless you say so, and one switch in Settings turns it off.
 - **Counts, never content.** It records *how many* times each key was pressed, never what you typed or in what order.
 - **One file you own:** everything is a single SQLite database in `%APPDATA%\app.katsudo.desktop\katsudo.db`. Copy it, back it up, open it in any SQLite tool, delete it.
 - **Verified backups, automatically:** a checked snapshot every day (14 daily and 8 weekly kept), plus safety snapshots before every import and restore. Restore in two clicks.
-- **The only time it touches the internet is when you ask it to:** importing your WhatPulse account calls whatpulse.org with the API key you paste in, which is used for that import and never saved. Checking for updates asks GitHub which release is newest, and installers are signed and checked before they run. The optional OBS overlay listens on `127.0.0.1` only, refuses requests from any other site, and is only ever sent the keys you choose to show.
+- **Everything else that touches the internet happens only when you ask:** importing your WhatPulse account calls whatpulse.org with the API key you paste in, which is used for that import and never saved. Installing an update downloads it from GitHub, and installers are signed and checked before they run. The optional OBS overlay listens on `127.0.0.1` only, refuses requests from any other site, and is only ever sent the keys you choose to show.
 - **Open source (MIT).** Read every line that touches your data.
 
 ## Several PCs, one history

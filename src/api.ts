@@ -99,7 +99,7 @@ export interface Status {
   version: string;
   /** When Windows last started (Unix seconds). */
   booted_at: number | null;
-  /** A newer version the weekly check found. */
+  /** A newer version a check found. */
   update: string | null;
 }
 export interface Tag { id: number; name: string; color: 'amber' | 'cyan' | 'rose' | 'lime' | 'sky' | string }
@@ -207,8 +207,8 @@ export interface Settings {
   track_input: boolean;
   /** Calls (mic or camera in use) and videos count as present. */
   presence_aware: boolean;
-  /** Check for a new version once a week (off by default). */
-  update_weekly: boolean;
+  /** Check for a new version once a day (on unless turned off). */
+  update_auto: boolean;
   nightly_backup: boolean;
   theme: string;
   ui_scale: number;

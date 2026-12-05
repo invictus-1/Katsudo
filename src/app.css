@@ -268,3 +268,8 @@ body { overflow: hidden; user-select: none; }
 .notice { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--ink); border: 1px solid var(--danger); box-shadow: var(--shadow-pop); }
 .notice > svg { color: var(--danger); flex: none; }
 .notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* An update is out: the same corner, as a quiet card rather than an alarm. */
+.update-note { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-100); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); }
+.update-note-head { display: flex; align-items: center; gap: var(--space-2); }
+.update-note-head > svg { color: var(--amber); flex: none; }
+.update-note p { margin: 0; overflow-wrap: anywhere; }

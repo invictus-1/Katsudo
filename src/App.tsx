@@ -15,6 +15,7 @@ import { Applications } from './views/Applications';
 import { InputView } from './views/Input';
 import { Rhythm } from './views/Rhythm';
 import { Network } from './views/Network';
+import { UpdateNotice } from './views/Updates';
 import { Import } from './views/Import';
 import { Backups } from './views/Backups';
 import { SettingsView } from './views/Settings';
@@ -153,17 +154,16 @@ function Notices() {
     window.addEventListener('katsudo-error', on);
     return () => window.removeEventListener('katsudo-error', on);
   }, []);
-  if (!notes.length) return null;
   return (
-    <div className="notices" role="alert">
+    <>
       {notes.map((n) => (
-        <div key={n.id} className="notice">
+        <div key={n.id} className="notice" role="alert">
           <Icon name="alert" />
           <span className="text-body notice-text">{n.text}</span>
           <Button size="sm" variant="ghost" onClick={() => setNotes((all) => all.filter((x) => x.id !== n.id))}>Dismiss</Button>
         </div>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -311,7 +311,10 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
         {view === 'settings' &&<SettingsView status={s} appearance={appearance} onAppearance={onAppearance} />}
       </main>
       <ReceiptDialog firstDay={s?.first_day ?? null} />
-      <Notices />
+      <div className="notices">
+        <UpdateNotice version={s?.version ?? ''} latest={s?.update ?? null} />
+        <Notices />
+      </div>
       <div className="statusbar">
         <LiveStatus
           tracking={s?.tracking !== false}

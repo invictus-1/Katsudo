@@ -190,7 +190,7 @@ export function SettingsView({ status, appearance, onAppearance }: {
           <p className="text-small faint">One SQLite file on this machine, readable by any SQLite tool. Nothing is sent anywhere.</p>
         </div>
       </Panel>
-      <UpdatesPanel version={status?.version ?? ''} weekly={data.update_weekly} />
+      <UpdatesPanel version={status?.version ?? ''} found={status?.update ?? null} auto={data.update_auto} />
     </div>
   );
 }

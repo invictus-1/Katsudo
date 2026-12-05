@@ -1,18 +1,42 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, type Update } from '../api';
-import { Button, Panel, Switch } from '../ds/katsudo';
-import { bytesText } from '../lib';
+import { Button, Icon, Panel, Switch } from '../ds/katsudo';
+import { bytesText, todayIso } from '../lib';
 
-/** Updates: a check only when you ask (or weekly, if you turn that on), and signed installers. */
-export function UpdatesPanel({ version, weekly }: { version: string; weekly: boolean }) {
+const releaseUrl = (version: string) => `https://github.com/invictus-1/Katsudo/releases/tag/v${version}`;
+
+const LATER = 'katsudo.update.later';
+const LATER_EVENT = 'katsudo-update-later';
+let laterDay = '';
+
+/** Say no more about the update today: "Later", or a check made by hand in Settings. */
+function later() {
+  laterDay = todayIso();
+  try { localStorage.setItem(LATER, laterDay); } catch { /* remembered for this run only */ }
+  window.dispatchEvent(new Event(LATER_EVENT));
+}
+function isLater() {
+  const today = todayIso();
+  if (laterDay === today) return true;
+  try { return localStorage.getItem(LATER) === today; } catch { return false; }
+}
+
+/** Updates: a check once a day (unless turned off) or when you ask, and signed installers.
+ *  `found` is a newer version a check has already seen. */
+export function UpdatesPanel({ version, found, auto }: { version: string; found: string | null; auto: boolean }) {
   const [state, setState] = useState<'idle' | 'checking' | 'installing' | 'started'>('idle');
   const [update, setUpdate] = useState<Update | null>(null);
+  const [daily, setDaily] = useState(auto);
   const [error, setError] = useState('');
+  // What this panel just asked beats what an earlier check found.
+  const latest = update ? (update.newer ? update.latest : null) : found;
   const check = async () => {
     setState('checking');
     setError('');
     try {
-      setUpdate(await api.checkUpdate());
+      const u = await api.checkUpdate();
+      setUpdate(u);
+      if (u.newer) later(); // it is said here: the notice need not say it again today
     } catch (e) {
       setError(String(e));
     } finally {
@@ -40,26 +64,77 @@ export function UpdatesPanel({ version, weekly }: { version: string; weekly: boo
               {state === 'checking' ? 'Asking GitHub…'
                 : state === 'installing' ? 'Downloading and checking the signature…'
                 : state === 'started' ? 'The installer is open. It closes Katsudō, upgrades it and keeps all your data.'
-                : update ? (update.newer ? `Katsudō ${update.latest} is out${update.size ? ` (${bytesText(update.size)})` : ''}.` : `You have the newest version.`)
+                : latest ? `Katsudō ${latest} is out${update?.size ? ` (${bytesText(update.size)})` : ''}.`
+                : update ? 'You have the newest version.'
+                : daily ? 'Katsudō asks GitHub once a day.'
                 : 'Katsudō never checks unless you ask.'}
             </div>
           </div>
           <div className="row">
-            {update?.newer && state !== 'started' && (
+            {latest && state !== 'started' && (
               <Button variant="primary" onClick={install} disabled={state !== 'idle'}>Download and install</Button>
             )}
-            {update?.newer && <Button variant="ghost" onClick={() => api.openLink(update.url)}>What's new</Button>}
-            {!update?.newer && <Button onClick={check} disabled={state !== 'idle'}>Check for updates</Button>}
+            {latest && <Button variant="ghost" onClick={() => api.openLink(update?.url ?? releaseUrl(latest))}>What's new</Button>}
+            {!latest && <Button onClick={check} disabled={state !== 'idle'}>Check for updates</Button>}
           </div>
         </div>
-        <Switch defaultChecked={weekly} label="Check once a week"
-          hint="Asks GitHub which version is newest, once a week, and shows it in the status bar. Only the question is sent: nothing about you or your data."
-          onChange={(v) => api.setSetting('update_weekly', String(v))} />
+        <Switch defaultChecked={auto} label="Check once a day"
+          hint="Asks GitHub which version is newest, once a day, and tells you when you open Katsudō. Only the question is sent: nothing about you or your data, and nothing installs unless you say so. Off: Katsudō never checks unless you ask."
+          onChange={(v) => {
+            setDaily(v);
+            api.setSetting('update_auto', String(v));
+          }} />
         <p className="text-small faint">
           Installers are signed: Katsudō checks each download against its own key and refuses anything that doesn't match.
         </p>
         {error && <p className="error" role="alert">{error}</p>}
       </div>
     </Panel>
+  );
+}
+
+/** A newer version is out: said above the status bar whenever Katsudō is opened, until it is
+ *  installed or put off with "Later", which holds until tomorrow. */
+export function UpdateNotice({ version, latest }: { version: string; latest: string | null }) {
+  const [, redraw] = useState(0);
+  const [state, setState] = useState<'idle' | 'installing' | 'started'>('idle');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const on = () => redraw((n) => n + 1);
+    window.addEventListener(LATER_EVENT, on);
+    return () => window.removeEventListener(LATER_EVENT, on);
+  }, []);
+  if (!latest || (state === 'idle' && isLater())) return null;
+  const install = async () => {
+    setState('installing');
+    setError('');
+    try {
+      await api.installUpdate();
+      setState('started');
+    } catch (e) {
+      setError(String(e));
+      setState('idle');
+    }
+  };
+  return (
+    <div className="update-note" role="status">
+      <div className="update-note-head">
+        <Icon name="import" />
+        <span className="text-strong">Katsudō {latest} is out</span>
+      </div>
+      <p className={error ? 'text-small error' : 'text-small muted'}>
+        {error ? error
+          : state === 'installing' ? 'Downloading and checking the signature…'
+          : state === 'started' ? 'The installer is open. It closes Katsudō, upgrades it and keeps all your data.'
+          : `You have ${version}. Installing keeps all your data.`}
+      </p>
+      {state !== 'started' && (
+        <div className="row">
+          <Button size="sm" variant="primary" onClick={install} disabled={state !== 'idle'}>Install</Button>
+          <Button size="sm" variant="ghost" onClick={() => { api.openLink(releaseUrl(latest)).catch((e) => setError(String(e))); }}>What's new</Button>
+          <Button size="sm" variant="ghost" disabled={state !== 'idle'} onClick={() => { setError(''); later(); }}>Later</Button>
+        </div>
+      )}
+    </div>
   );
 }
