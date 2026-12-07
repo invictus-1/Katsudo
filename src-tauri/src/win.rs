@@ -6,6 +6,9 @@ pub struct Foreground {
     pub title: String,
 }
 
+/// Bytes received and sent, per network interface.
+pub type NetTotals = std::collections::HashMap<u64, (u64, u64)>;
+
 /// One monitor, in virtual-desktop pixels (the same coordinates the mouse hook reports).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Screen {
@@ -18,8 +21,8 @@ pub struct Screen {
 
 #[cfg(windows)]
 mod imp {
-    use super::{Foreground, Screen};
-    use windows::Win32::Foundation::{BOOL, LPARAM, RECT};
+    use super::{Foreground, NetTotals, Screen};
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 
     /// The monitors as they are arranged now, in physical pixels like the mouse hook's
@@ -54,7 +57,58 @@ mod imp {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
+
+    /// Windows' System32 folder, asked of Windows itself: a program started by bare name, or
+    /// through a variable, could be another one, and Katsudō may be running as administrator.
+    pub fn system_dir() -> std::path::PathBuf {
+        use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+        let mut buf = [0u16; 260];
+        let n = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+        if n == 0 || n > buf.len() {
+            return r"C:\Windows\System32".into();
+        }
+        String::from_utf16_lossy(&buf[..n]).into()
+    }
+
+    /// A plain message, for when there is no window to say it in.
+    pub fn alert(text: &str) {
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_SETFOREGROUND};
+        unsafe {
+            MessageBoxW(None, &HSTRING::from(text), windows::core::w!("Katsudō"), MB_ICONWARNING | MB_SETFOREGROUND);
+        }
+    }
+
+    fn exe_of(pid: u32) -> Option<String> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut path = [0u16; 1024];
+            let mut len = path.len() as u32;
+            let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len);
+            let _ = CloseHandle(process);
+            ok.ok()?;
+            Some(String::from_utf16_lossy(&path[..len as usize]))
+        }
+    }
+
+    /// Store apps (Settings, Calculator, many games) sit in a frame that belongs to Windows'
+    /// ApplicationFrameHost. The app itself is the process behind a window inside that frame.
+    fn framed_app(frame: HWND, host: u32) -> Option<u32> {
+        unsafe extern "system" fn each(w: HWND, data: LPARAM) -> BOOL {
+            let found = &mut *(data.0 as *mut (u32, u32));
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(w, Some(&mut pid));
+            if pid != 0 && pid != found.0 {
+                found.1 = pid;
+            }
+            BOOL((found.1 == 0) as i32)
+        }
+        let mut found = (host, 0u32);
+        unsafe {
+            let _ = EnumChildWindows(frame, Some(each), LPARAM(&mut found as *mut (u32, u32) as isize));
+        }
+        (found.1 != 0).then_some(found.1)
+    }
 
     pub fn foreground() -> Option<Foreground> {
         unsafe {
@@ -70,13 +124,13 @@ mod imp {
             if pid == 0 {
                 return None;
             }
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let mut path = [0u16; 1024];
-            let mut len = path.len() as u32;
-            let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len);
-            let _ = CloseHandle(process);
-            ok.ok()?;
-            Some(Foreground { exe_path: String::from_utf16_lossy(&path[..len as usize]), title })
+            let mut exe_path = exe_of(pid)?;
+            if exe_path.to_lowercase().ends_with(r"\applicationframehost.exe") {
+                if let Some(app) = framed_app(hwnd, pid).and_then(exe_of) {
+                    exe_path = app;
+                }
+            }
+            Some(Foreground { exe_path, title })
         }
     }
 
@@ -154,15 +208,16 @@ mod imp {
         }
     }
 
+    /// When the last keyboard or mouse input anywhere in the session was, on Windows' own
+    /// millisecond clock.
+    pub fn last_input() -> Option<u32> {
+        let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        unsafe { GetLastInputInfo(&mut info) }.as_bool().then_some(info.dwTime)
+    }
+
     /// Seconds since the last keyboard or mouse input anywhere in the session.
     pub fn idle_secs() -> u64 {
-        unsafe {
-            let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-            if !GetLastInputInfo(&mut info).as_bool() {
-                return 0;
-            }
-            (GetTickCount().wrapping_sub(info.dwTime) / 1000) as u64
-        }
+        last_input().map_or(0, |at| (unsafe { GetTickCount() }.wrapping_sub(at) / 1000) as u64)
     }
 
     /// The FileDescription from an executable's version resource ("Google Chrome").
@@ -193,25 +248,24 @@ mod imp {
         }
     }
 
-    /// Total bytes received and sent by hardware network interfaces since boot.
-    pub fn net_totals() -> Option<(u64, u64)> {
+    /// Bytes received and sent by each hardware network interface since it started.
+    pub fn net_totals() -> Option<NetTotals> {
         unsafe {
             let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
             if GetIfTable2(&mut table).is_err() || table.is_null() {
                 return None;
             }
             let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
-            let (mut down, mut up) = (0u64, 0u64);
+            let mut out = NetTotals::new();
             for row in rows {
                 let hardware = row.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
                 const IF_TYPE_SOFTWARE_LOOPBACK: u32 = 24;
                 if hardware && row.Type != IF_TYPE_SOFTWARE_LOOPBACK {
-                    down += row.InOctets;
-                    up += row.OutOctets;
+                    out.insert(row.InterfaceLuid.Value, (row.InOctets, row.OutOctets));
                 }
             }
             FreeMibTable(table as _);
-            Some((down, up))
+            Some(out)
         }
     }
 }
@@ -226,7 +280,7 @@ pub fn idle_secs() -> u64 { 0 }
 #[cfg(not(windows))]
 pub fn app_display_name(_: &str) -> Option<String> { None }
 #[cfg(not(windows))]
-pub fn net_totals() -> Option<(u64, u64)> { None }
+pub fn net_totals() -> Option<NetTotals> { None }
 #[cfg(not(windows))]
 pub fn screens() -> Vec<Screen> { Vec::new() }
 #[cfg(not(windows))]

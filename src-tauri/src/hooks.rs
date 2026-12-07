@@ -81,6 +81,51 @@ pub static FLUSH_SEQ: AtomicU64 = AtomicU64::new(0);
 pub static HELD: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
 pub static PRESSES: [AtomicU32; 256] = [const { AtomicU32::new(0) }; 256];
 
+/// How often each hook has been called, whatever it was about, so a hook that died is noticed.
+pub static SEEN_KEYS: AtomicU32 = AtomicU32::new(0);
+pub static SEEN_MOUSE: AtomicU32 = AtomicU32::new(0);
+
+/// Notices hooks Windows has dropped. It does that, without a word, to one that answered too
+/// slowly (a PC struggling under a heavy game), and nothing is counted from then on. The sign:
+/// second after second with input that neither hook saw. Input to an administrator's window
+/// looks the same, so setting the hooks again has to be harmless, and gets rarer while it
+/// doesn't help.
+#[derive(Default)]
+pub struct Watch {
+    input: u32,
+    keys: u32,
+    mouse: u32,
+    unseen: u32,
+    ticks: u64,
+    again_at: u64,
+    wait: u64,
+}
+
+impl Watch {
+    /// Once a second, with the time of Windows' last input and both hooks' call counts. True
+    /// when the hooks should be set again.
+    pub fn tick(&mut self, input: u32, keys: u32, mouse: u32) -> bool {
+        self.ticks += 1;
+        let (any, key, moved) = (input != self.input, keys != self.keys, mouse != self.mouse);
+        (self.input, self.keys, self.mouse) = (input, keys, mouse);
+        if key {
+            (self.unseen, self.wait) = (0, 0);
+            return false;
+        }
+        // The mouse still being seen doesn't clear it: the keyboard's hook can go alone.
+        if any && !moved {
+            self.unseen += 1;
+        }
+        if self.unseen < 10 || self.ticks < self.again_at {
+            return false;
+        }
+        self.unseen = 0;
+        self.wait = (self.wait * 2).clamp(60, 900);
+        self.again_at = self.ticks + self.wait;
+        true
+    }
+}
+
 /// Keys in the last second, sampled every 20 ms, and the highest value seen today.
 pub static KPS: AtomicU64 = AtomicU64::new(0);
 pub static PEAK_KPS: AtomicU64 = AtomicU64::new(0);
@@ -138,10 +183,11 @@ pub fn take() -> Counts {
 mod imp {
     use super::*;
     use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, SetWindowsHookExW, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
-        MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+        CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK, HOOKPROC, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
+        MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOWS_HOOK_ID, WM_APP, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
         WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
     };
 
@@ -169,6 +215,7 @@ mod imp {
     }
 
     unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        SEEN_KEYS.fetch_add(1, Ordering::Relaxed);
         if code >= 0 {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
             let vk = (kb.vkCode & 0xff) as usize;
@@ -205,6 +252,7 @@ mod imp {
     }
 
     unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        SEEN_MOUSE.fetch_add(1, Ordering::Relaxed);
         if code >= 0 && ENABLED.load(Ordering::Relaxed) {
             let m = &*(lparam.0 as *const MSLLHOOKSTRUCT);
             if m.flags & LLMHF_INJECTED == 0 {
@@ -239,20 +287,56 @@ mod imp {
         CallNextHookEx(None, code, wparam, lparam)
     }
 
+    static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    static RENEWED: AtomicU32 = AtomicU32::new(0);
+
+    /// Set a hook, and only then take its predecessor away. This thread answers for both and
+    /// answers nothing in between, so no press is missed or counted twice.
+    unsafe fn set(slot: &mut Option<HHOOK>, id: WINDOWS_HOOK_ID, f: HOOKPROC) -> bool {
+        let hinst: HINSTANCE = GetModuleHandleW(None).map(|m| m.into()).unwrap_or_default();
+        match SetWindowsHookExW(id, f, hinst, 0) {
+            Ok(h) => {
+                if let Some(old) = slot.replace(h) {
+                    let _ = UnhookWindowsHookEx(old);
+                }
+                true
+            }
+            Err(e) => {
+                eprintln!("katsudo: input hook unavailable: {e}");
+                false
+            }
+        }
+    }
+
+    /// Have the hook thread set both hooks again.
+    pub fn renew() {
+        let thread = HOOK_THREAD.load(Ordering::SeqCst);
+        if thread != 0 {
+            unsafe {
+                let _ = PostThreadMessageW(thread, WM_APP, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
     pub fn start() {
         COUNT_INJECTED.store(std::env::var("KATSUDO_COUNT_INJECTED").is_ok_and(|v| v == "1"), Ordering::Relaxed);
         std::thread::Builder::new()
             .name("katsudo-input".into())
             .spawn(|| unsafe {
-                let hinst: HINSTANCE = GetModuleHandleW(None).map(|m| m.into()).unwrap_or_default();
-                let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), hinst, 0);
-                let ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), hinst, 0);
-                if kb.is_err() || ms.is_err() {
-                    eprintln!("katsudo: input hooks unavailable: {:?} {:?}", kb.err(), ms.err());
-                }
+                // Every key and mouse move waits for this thread, so it goes ahead of a busy game.
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+                let (mut keys, mut mouse) = (None, None);
+                set(&mut keys, WH_KEYBOARD_LL, Some(keyboard_proc));
+                set(&mut mouse, WH_MOUSE_LL, Some(mouse_proc));
+                HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
                 // Low-level hooks are called on this thread's message loop.
                 let mut msg = MSG::default();
-                while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    if msg.message == WM_APP && msg.hwnd.0.is_null() {
+                        let ok = set(&mut keys, WH_KEYBOARD_LL, Some(keyboard_proc)) & set(&mut mouse, WH_MOUSE_LL, Some(mouse_proc));
+                        RENEWED.fetch_add(ok as u32, Ordering::SeqCst);
+                    }
+                }
             })
             .expect("spawn input thread");
     }
@@ -284,6 +368,18 @@ mod imp {
             elapsed.as_nanos() as f64 / (presses * 2) as f64,
             presses as f64 / elapsed.as_secs_f64() / 1e6
         )
+    }
+
+    /// The real hooks can be set again while they run. Counting is off, so nothing is kept.
+    pub fn selftest_renew() -> String {
+        let was = ENABLED.swap(false, Ordering::SeqCst);
+        start();
+        let wait = |done: &dyn Fn() -> bool| (0..100).any(|_| done() || { std::thread::sleep(std::time::Duration::from_millis(20)); false });
+        let up = wait(&|| HOOK_THREAD.load(Ordering::SeqCst) != 0);
+        renew();
+        let ok = up && wait(&|| RENEWED.load(Ordering::SeqCst) == 1);
+        ENABLED.store(was, Ordering::SeqCst);
+        format!("{}: hooks set again", if ok { "PASS" } else { "FAIL" })
     }
 
     /// Auto-repeat counts once, and a key whose release went unseen still counts next time.
@@ -331,7 +427,33 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{selftest, selftest_held, start};
+pub use imp::{renew, selftest, selftest_held, selftest_renew, start};
 
 #[cfg(not(windows))]
 pub fn start() {}
+
+#[cfg(test)]
+mod tests {
+    use super::Watch;
+
+    #[test]
+    fn dropped_hooks_are_noticed() {
+        let mut w = Watch::default();
+        // A minute of typing and a minute of mouse: both seen, nothing to do.
+        assert!(!(1..60).any(|i| w.tick(i, i, 0)));
+        assert!(!(60..120).any(|i| w.tick(i, 59, i)));
+        // Nobody there for an hour.
+        assert!(!(0..3600).any(|_| w.tick(119, 59, 119)));
+        // The keyboard's hook is gone: ten seconds of typing nobody saw, the mouse used in between.
+        let mut fired = 0;
+        for i in 0..40u32 {
+            fired += w.tick(200 + i, 59, if i % 2 == 0 { 200 + i } else { 199 + i }) as u32;
+        }
+        assert_eq!(fired, 1);
+        // It didn't help (an administrator's window): tried again, but ever less often.
+        let again = (0..3600u32).filter(|i| w.tick(1000 + i, 59, 238)).count();
+        assert!((3..=8).contains(&again), "{again}");
+        // Seen again: back to normal.
+        assert!(!w.tick(9000, 60, 238));
+    }
+}

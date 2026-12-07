@@ -38,6 +38,16 @@ import { installTooltips } from './tooltip';
 
 installTooltips();
 
+// Windows' web menu and the browser's own shortcuts (reload, print, find) have no place in the app.
+if (!import.meta.env.DEV) {
+  window.addEventListener('contextmenu', (e) => {
+    if (!(e.target as Element | null)?.closest?.('input, textarea')) e.preventDefault();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (['F3', 'F5', 'F7'].includes(e.key) || (e.ctrlKey && !e.altKey && ['r', 'p', 'f', 'g', 'j', 's', 'u'].includes(e.key.toLowerCase()))) e.preventDefault();
+  });
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />

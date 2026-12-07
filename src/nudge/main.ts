@@ -85,4 +85,5 @@ async function main() {
   requestAnimationFrame(() => root.classList.add('is-in'));
 }
 
+window.addEventListener('contextmenu', (e) => e.preventDefault());
 main();

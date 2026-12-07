@@ -1,8 +1,9 @@
 [package]
 name = "katsudo"
-version = "1.5.2"
+version = "1.6.0"
 description = "Local-first activity and input tracker"
 edition = "2021"
+license = "GPL-3.0-only"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -16,7 +17,7 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
 serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
 chrono = "0.4"
 anyhow = "1"
 ureq = { version = "2", default-features = false, features = ["json", "native-tls"] }

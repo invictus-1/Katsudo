@@ -168,6 +168,7 @@ html.no-motion .hero .sw-bar { animation: sw-bar 14s linear infinite paused !imp
 [data-theme="beige"] .kt-input, [data-theme="beige"] .kt-seg, [data-theme="beige"] .kt-switch-track { border: 0; border-radius: 0; background: var(--surface-200);
   box-shadow: inset 2px 2px 0 var(--bevel-lo), inset -2px -2px 0 var(--bevel-hi); }
 [data-theme="beige"] .kt-switch-thumb { border-radius: 0; }
+[data-theme="beige"] .kt-switch-track.is-on { background: var(--amber); }
 [data-theme="beige"] .kt-nav { border-radius: 0; }
 [data-theme="beige"] .kt-nav.is-active { background: var(--amber); color: var(--on-data); box-shadow: none; }
 [data-theme="beige"] .kt-nav.is-active .kt-icon { color: var(--on-data); }

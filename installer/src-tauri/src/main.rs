@@ -7,6 +7,8 @@
 //! Uninstall: the same program with `--uninstall`, run from a temporary copy so it can remove
 //! its own folder.
 
+mod webview2;
+
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -14,6 +16,12 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/katsudo.exe.deflate"));
+/// The licence texts, for the `licences` folder beside the app.
+static LICENCES: [(&str, &[u8]); 3] = [
+    ("Katsudo.txt", include_bytes!(concat!(env!("OUT_DIR"), "/license.deflate"))),
+    ("Katsudo additional terms.md", include_bytes!(concat!(env!("OUT_DIR"), "/terms.deflate"))),
+    ("libraries.txt", include_bytes!(concat!(env!("OUT_DIR"), "/libraries.deflate"))),
+];
 const VERSION: &str = env!("KATSUDO_VERSION");
 const APP_SIZE: &str = env!("KATSUDO_SIZE");
 const APP_EXE: &str = "katsudo.exe";
@@ -46,6 +54,9 @@ struct Info {
     existing_version: Option<String>,
     running: bool,
     size_mb: f64,
+    /// How things are now, so an update keeps them. A first install starts with Windows.
+    autostart: bool,
+    desktop: bool,
 }
 
 #[derive(Deserialize)]
@@ -308,6 +319,10 @@ fn info(launch: tauri::State<Launch>) -> Info {
         era: launch.era.clone(),
         existing_version: if installed { Some(reg::get(uninstall_key(), "DisplayVersion").unwrap_or_else(|| "an earlier version".into())) } else { None },
         running: !running(&dir.join(APP_EXE)).is_empty(),
+        autostart: !installed
+            || reg::get(run_key(), RUN_VALUE).is_some()
+            || (reg::get_u32(app_key(), "RunAsAdmin").is_some_and(|v| v != 0) && reg::get(app_key(), "AdminTask").is_some()),
+        desktop: installed && desktop_dir().is_some_and(|d| d.join("Katsudō.lnk").exists() || d.join("Katsudo.lnk").exists()),
         dir: dir.to_string_lossy().into_owned(),
         size_mb: APP_SIZE.parse::<f64>().unwrap_or(0.0) / 1e6,
     }
@@ -347,6 +362,12 @@ fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<()> {
         std::fs::copy(&me, &uninstaller).with_context(|| format!("writing {}", uninstaller.display()))?;
     }
     emit(app, 0.55, "uninstall.exe written");
+    let licences = dir.join("licences");
+    std::fs::create_dir_all(&licences).with_context(|| format!("creating {}", licences.display()))?;
+    for (name, packed) in LICENCES {
+        let text = miniz_oxide::inflate::decompress_to_vec(packed).map_err(|e| anyhow::anyhow!("the installer is damaged: {e:?}"))?;
+        std::fs::write(licences.join(name), text).with_context(|| format!("writing {name}"))?;
+    }
 
     for old in shortcut_paths() {
         let _ = std::fs::remove_file(old);
@@ -369,7 +390,8 @@ fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<()> {
     reg::set_str(uninstall_key(), "DisplayIcon", &exe.to_string_lossy()).context("registering Katsudō with Windows")?;
     reg::set_str(uninstall_key(), "InstallLocation", &dir.to_string_lossy()).context("registering Katsudō with Windows")?;
     reg::set_str(uninstall_key(), "UninstallString", &format!("{} --uninstall", quoted(&uninstaller))).context("registering Katsudō with Windows")?;
-    reg::set_str(uninstall_key(), "QuietUninstallString", &format!("{} --uninstall --quiet", quoted(&uninstaller))).context("registering Katsudō with Windows")?;
+    // Versions before 1.6 promised a silent uninstall there never was.
+    reg::delete_value(uninstall_key(), "QuietUninstallString");
     reg::set_u32(uninstall_key(), "EstimatedSize", (bytes.len() as u64 / 1024 + 4096) as u32).context("registering Katsudō with Windows")?;
     reg::set_u32(uninstall_key(), "NoModify", 1).context("registering Katsudō with Windows")?;
     reg::set_u32(uninstall_key(), "NoRepair", 1).context("registering Katsudō with Windows")?;
@@ -433,9 +455,15 @@ fn do_uninstall(app: &AppHandle, dir: &Path, remove_data: bool) -> anyhow::Resul
     for name in [APP_EXE, UNINSTALL_EXE] {
         let _ = std::fs::remove_file(dir.join(name));
     }
+    for (name, _) in LICENCES {
+        let _ = std::fs::remove_file(dir.join("licences").join(name));
+    }
+    let _ = std::fs::remove_dir(dir.join("licences"));
     let _ = std::fs::remove_dir(dir);
     emit(app, 0.7, format!("removed {}", dir.display()));
-    if remove_data {
+    if remove_data && test_mode() {
+        emit(app, 0.9, "test: your real data was left alone");
+    } else if remove_data {
         for base in ["APPDATA", "LOCALAPPDATA"] {
             if let Ok(b) = std::env::var(base) {
                 let data = PathBuf::from(b).join("app.katsudo.desktop");
@@ -452,6 +480,17 @@ fn do_uninstall(app: &AppHandle, dir: &Path, remove_data: bool) -> anyhow::Resul
     Ok(())
 }
 
+/// Windows' System32 folder, asked of Windows itself: a program started by bare name could be
+/// another one in the folder this runs from, and some of these run as administrator.
+fn system_dir() -> PathBuf {
+    let mut buf = [0u16; 260];
+    let n = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buf)) } as usize;
+    if n == 0 || n > buf.len() {
+        return r"C:\Windows\System32".into();
+    }
+    String::from_utf16_lossy(&buf[..n]).into()
+}
+
 /// The sign-in task Katsudō makes when set to run as administrator. Only an admin can remove
 /// it, so if the plain attempt is refused, Windows asks.
 #[cfg(windows)]
@@ -460,18 +499,24 @@ fn delete_admin_task(name: &str) {
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let removed = std::process::Command::new("schtasks")
+    // Only ever a name Katsudō gives its task, as it ends up on an administrator's command line.
+    if !name.starts_with("Katsudo-S-") || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return;
+    }
+    let schtasks = system_dir().join("schtasks.exe");
+    let removed = std::process::Command::new(&schtasks)
         .args(["/Delete", "/TN", name, "/F"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .is_ok_and(|o| o.status.success());
     if !removed {
+        let file = HSTRING::from(schtasks.as_os_str());
         let params = HSTRING::from(format!("/Delete /TN \"{name}\" /F"));
         let mut info = SHELLEXECUTEINFOW {
             cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
             fMask: SEE_MASK_NOASYNC,
             lpVerb: w!("runas"),
-            lpFile: w!("schtasks.exe"),
+            lpFile: PCWSTR(file.as_ptr()),
             lpParameters: PCWSTR(params.as_ptr()),
             nShow: 0, // hidden
             ..Default::default()
@@ -511,7 +556,9 @@ fn schedule_self_delete() {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         // raw_arg: cmd needs these quotes exactly as written, not re-escaped.
-        let _ = std::process::Command::new("cmd")
+        let system = system_dir();
+        let _ = std::process::Command::new(system.join("cmd.exe"))
+            .current_dir(&system)
             .raw_arg(format!("/C ping 127.0.0.1 -n 3 > nul & del \"{}\"", me.display()))
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
@@ -519,6 +566,13 @@ fn schedule_self_delete() {
 }
 
 fn main() {
+    // Setup usually runs from Downloads, where anything could sit beside it, and a DLL with the
+    // right name would otherwise be loaded ahead of the real one. From here on, DLLs come from
+    // System32 only (the /DEPENDENTLOADFLAG in build.rs covers the imports loaded before main).
+    unsafe {
+        use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
     let args: Vec<String> = std::env::args().collect();
     let arg_after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let me = std::env::current_exe().unwrap_or_default();
@@ -530,6 +584,10 @@ fn main() {
     });
     if uninstalling && !from_temp && relaunch_from_temp(&dir) {
         return;
+    }
+
+    if !webview2::ensure("Katsudō Setup", false) {
+        std::process::exit(1);
     }
 
     // A random era every run (or --era for a specific one).

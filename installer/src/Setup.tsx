@@ -17,6 +17,8 @@ interface Info {
   existing_version: string | null;
   running: boolean;
   size_mb: number;
+  autostart: boolean;
+  desktop: boolean;
 }
 
 const ERA_NAME: Record<Era, string> = {
@@ -67,7 +69,7 @@ export function Setup() {
     invoke<Info>('info').then((i) => {
       document.documentElement.setAttribute('data-theme', i.era);
       setInfo(i);
-      setOpts((o) => ({ ...o, dir: i.dir }));
+      setOpts((o) => ({ ...o, dir: i.dir, autostart: i.autostart, desktop: i.desktop }));
       requestAnimationFrame(() => getCurrentWindow().show());
     });
     const un = listen<{ pct: number; log: string }>('setup-step', (e) => {
@@ -169,9 +171,11 @@ export function Setup() {
                 onChange={(v) => setOpts({ ...opts, autostart: v })} />
               <Switch defaultChecked={opts.desktop} label="Desktop shortcut" hint="A Start menu shortcut is always added."
                 onChange={(v) => setOpts({ ...opts, desktop: v })} />
-              <Switch defaultChecked={opts.keepEra} label={`Keep ${ERA_NAME[era]} as Katsudō's look`}
-                hint="Off: Katsudō opens in Night shift. Change it any time in Settings."
-                onChange={(v) => setOpts({ ...opts, keepEra: v })} />
+              {!upgrading && (
+                <Switch defaultChecked={opts.keepEra} label={`Keep ${ERA_NAME[era]} as Katsudō's look`}
+                  hint="Off: Katsudō opens in Night shift. Change it any time in Settings."
+                  onChange={(v) => setOpts({ ...opts, keepEra: v })} />
+              )}
             </div>
             <div className="actions">
               <EraButton era={era} primary onClick={start}>{verb}</EraButton>

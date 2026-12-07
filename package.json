@@ -1,14 +1,15 @@
 {
   "name": "katsudo",
   "private": true,
-  "version": "1.5.2",
+  "version": "1.6.0",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "ds": "node scripts/sync-ds.mjs",
     "dev": "npm run ds && vite",
     "build": "npm run ds && tsc --noEmit && vite build",
     "tauri": "tauri",
-    "setup": "tauri build --no-bundle && cd installer && tauri build --no-bundle && node ../scripts/copy-setup.mjs"
+    "setup": "node scripts/build-setup.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.1.0",

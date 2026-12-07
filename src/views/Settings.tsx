@@ -191,6 +191,12 @@ export function SettingsView({ status, appearance, onAppearance }: {
         </div>
       </Panel>
       <UpdatesPanel version={status?.version ?? ''} found={status?.update ?? null} auto={data.update_auto} />
+      <Panel title="Licence">
+        <p className="text-small faint">
+          © 2026 invictus-1. Katsudō is free software under the GPLv3 with additional terms, and comes without any warranty. The full
+          texts are in the licences folder where Katsudō is installed. If you paid someone for Katsudō, the money didn't go to the people who made it.
+        </p>
+      </Panel>
     </div>
   );
 }

@@ -204,12 +204,14 @@ pub fn upsert_app(conn: &Connection, key: &str, name: &str, path: Option<&str>) 
 
 /// History was removed (an import replaced its earlier data, or a PC was removed): some window
 /// titles may now belong to nothing. Noted here, cleared out by `prune_titles`.
+/// Tag and flow totals only notice new segments, so they are worked out again from scratch.
 pub fn mark_titles_stale(conn: &Connection) -> Result<()> {
-    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('titles_stale', '1')", [])?;
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('titles_stale', '1'), ('tag_rollup_version', '-1')", [])?;
+    conn.execute("DELETE FROM meta WHERE key = 'flow_rollup_key'", [])?;
     Ok(())
 }
 
-/// Drop window titles no segment points to any more, so the table doesn't keep every title
+/// Drop window titles (and imported tags, which live in the same table) no segment points to any more, so the table doesn't keep every title
 /// from data that has since been replaced. Only when history was removed since last time, and
 /// only at startup, before tracking begins: the tracker remembers title ids while it runs.
 pub fn prune_titles(conn: &Connection) -> Result<usize> {
@@ -217,7 +219,7 @@ pub fn prune_titles(conn: &Connection) -> Result<usize> {
     if stale.is_none() {
         return Ok(0);
     }
-    let gone = conn.execute("DELETE FROM title WHERE id NOT IN (SELECT ref FROM segment WHERE lane = 2)", [])?;
+    let gone = conn.execute("DELETE FROM title WHERE id NOT IN (SELECT ref FROM segment WHERE lane IN (2, 3))", [])?;
     conn.execute("DELETE FROM title_app WHERE title NOT IN (SELECT id FROM title)", [])?;
     conn.execute("DELETE FROM meta WHERE key = 'titles_stale'", [])?;
     Ok(gone)

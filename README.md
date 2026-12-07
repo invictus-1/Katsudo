@@ -1,6 +1,6 @@
 # 活動 Katsudō
 
-**Your PC, your data.** A local-first activity tracker for Windows that combines a ManicTime-style timeline (apps, windows, away time) with WhatPulse-style input stats (every key, click, scroll and byte), in six retro eras. Built for people who type a lot, game a lot, or just want to know where their days go, without anyone else ever knowing.
+**Your PC, your data.** A local-first activity tracker for Windows that combines a ManicTime-style timeline (apps, windows, away time) with WhatPulse-style input stats (every key, click, scroll and byte), in sixteen eras from woodblock print to starship. Built for people who type a lot, game a lot, or just want to know where their days go, without anyone else ever knowing.
 
 ![Today in the 1986 Synthwave era](docs/screenshots/today-synthwave.png)
 
@@ -13,7 +13,7 @@
 - **One file you own:** everything is a single SQLite database in `%APPDATA%\app.katsudo.desktop\katsudo.db`. Copy it, back it up, open it in any SQLite tool, delete it.
 - **Verified backups, automatically:** a checked snapshot every day (14 daily and 8 weekly kept), plus safety snapshots before every import and restore. Restore in two clicks.
 - **Everything else that touches the internet happens only when you ask:** importing your WhatPulse account calls whatpulse.org with the API key you paste in, which is used for that import and never saved. Installing an update downloads it from GitHub, and installers are signed and checked before they run. The optional OBS overlay listens on `127.0.0.1` only, refuses requests from any other site, and is only ever sent the keys you choose to show.
-- **Open source (MIT).** Read every line that touches your data.
+- **Open source (GPLv3).** Read every line that touches your data.
 
 ## Several PCs, one history
 
@@ -66,11 +66,11 @@ The installer is its own little app that picks a random era each time it runs.
 
 ## Light by design
 
-Rust and Tauri, using the WebView already built into Windows instead of shipping a browser: about 17 MB to download. In the tray Katsudō uses about 35 MB of memory and around 0.05% CPU, and its keyboard and mouse hooks count each event in about 18 ns. The window's WebView takes a few hundred MB while it's open; a minute after you close it to the tray, Katsudō unloads it completely (and started at sign-in it never loads it until you open the window). Background threads mostly sleep when you're not typing.
+Rust and Tauri, using the WebView already built into Windows instead of shipping a browser: about 9 MB to download. In the tray Katsudō uses about 35 MB of memory and around 0.05% CPU, and its keyboard and mouse hooks count each event in about 18 ns. The window's WebView takes a few hundred MB while it's open; a minute after you close it to the tray, Katsudō unloads it completely (and started at sign-in it never loads it until you open the window). Background threads mostly sleep when you're not typing.
 
 ## Install
 
-**[Download the latest Katsudo-Setup.exe](https://github.com/invictus-1/katsudo/releases/latest)** (Windows 10 and 11, about 17 MB), or build it yourself (below). It installs per user (no admin prompt), can start with Windows, upgrades in place without losing a count, and uninstalls cleanly (your data stays unless you choose otherwise). It isn't code-signed yet, so SmartScreen will warn the first time (More info → Run anyway).
+**[Download the latest Katsudo-Setup.exe](https://github.com/invictus-1/katsudo/releases/latest)** (Windows 10 and 11, about 9 MB), or build it yourself (below). It installs per user (no admin prompt), can start with Windows, upgrades in place without losing a count, and uninstalls cleanly (your data stays unless you choose otherwise). It isn't code-signed yet, so SmartScreen will warn the first time (More info → Run anyway).
 
 ### Try it with demo data
 
@@ -114,6 +114,6 @@ The plan lives inside the app (Roadmap in the sidebar), where you can star what 
 | `installer/` | Katsudō Setup, the era-styled installer and uninstaller. |
 | `scripts/` | Design-system sync, kanji font subsetting, demo data. |
 
-## License
+## Licence
 
-[MIT](LICENSE)
+Katsudō is free software under the [GPLv3](LICENSE) with [additional terms](ADDITIONAL-TERMS.md): use it, change it and share it, but keep the credits, share your source, and don't pass it off as yours. Parts made by others keep their own licences, listed in [THIRD_PARTY.md](THIRD_PARTY.md). If you paid someone for Katsudō, the money didn't go to the people who made it: the official copy is here.

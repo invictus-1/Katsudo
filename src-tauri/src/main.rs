@@ -34,6 +34,16 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// Passed by the autostart entry: start in the tray without showing the window.
 const MINIMIZED_ARG: &str = "--minimized";
+/// Open the window on the Settings page (the Seikatsu hub's Settings button).
+const SETTINGS_ARG: &str = "--settings";
+/// Settings was asked for and the page hasn't gone there yet.
+static WANT_SETTINGS: AtomicBool = AtomicBool::new(false);
+
+/// Whether the page should go to Settings. The page asks as it loads, and on `katsudo-settings`.
+#[tauri::command]
+fn take_settings_request() -> bool {
+    WANT_SETTINGS.swap(false, Ordering::SeqCst)
+}
 
 /// Remember where the main window is. A maximized or minimized window keeps the normal
 /// bounds saved before, so un-maximizing later goes back to them.
@@ -1059,9 +1069,6 @@ async fn remove_pc(state: State<'_, AppState>, device: String) -> CmdResult<()> 
             tx.execute("UPDATE source SET device = 'whatpulse:from-' || id WHERE device = ?1", [&device])?;
             db::mark_titles_stale(&tx)?;
             tx.execute("DELETE FROM meta WHERE key = ?1", [format!("sync_seen:{device}")])?;
-            // Tag and flow totals only notice new segments: have them worked out again.
-            tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('tag_rollup_version', '-1')", [])?;
-            tx.execute("DELETE FROM meta WHERE key = 'flow_rollup_key'", [])?;
             tx.commit()?;
         }
         search::refresh_soon(s.db_path.clone(), s.write.clone());
@@ -1100,6 +1107,8 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
         let Ok((src, copy)) = import::open_source(&path, &s.data_dir.join("tmp")) else { continue };
         let (id, pc) = import::katsudo::identity(&src);
         if id == own.0 {
+            drop(src);
+            if let Some(d) = copy { let _ = std::fs::remove_dir_all(d); }
             continue;
         }
         let key = format!("sync_seen:pc:{id}");
@@ -1539,6 +1548,28 @@ fn cli_import(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Open the database, giving another program that is holding it a few seconds to let go. If it
+/// still won't open, say so: a tray app that just isn't there looks like it was never started.
+fn open_database(path: &std::path::Path) -> Connection {
+    let mut tries = 0;
+    loop {
+        match db::open(path).and_then(|c| db::migrate(&c).map(|_| c)) {
+            Ok(c) => return c,
+            Err(_) if tries < 8 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            Err(e) => {
+                win::alert(&format!(
+                    "Katsudō couldn't open its database, so it can't start.\n\n{e}\n\nYour history is in {}, with snapshots in the backups folder beside it. If another program is holding the file, restarting your PC lets go of it.",
+                    path.display()
+                ));
+                std::process::exit(1);
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let (Some("bench"), Some(db_file), Some(day)) = (args.get(1).map(String::as_str), args.get(2), args.get(3)) {
@@ -1713,6 +1744,7 @@ fn main() {
         // `katsudo selftest`: the input counter under rhythm-game and flat-out load.
         println!("{}", hooks::selftest(1_000_000));
         println!("{}", hooks::selftest_held());
+        println!("{}", hooks::selftest_renew());
         hooks::start_kps_sampler();
         for (rate, secs) in [(60u64, 3u64), (250, 2), (1000, 2)] {
             hooks::PEAK_KPS.store(0, Ordering::SeqCst);
@@ -1773,7 +1805,7 @@ fn main() {
             // The setting is on: start elevated instead (Windows asks). Refused, this copy runs
             // as usual and only input in elevated windows goes uncounted.
             elevation::Instance::None if !elevated && elevation::wanted() && !args.iter().any(|a| a == "--quit") => {
-                let pass = if args.iter().any(|a| a == MINIMIZED_ARG) { MINIMIZED_ARG } else { "" };
+                let pass = [MINIMIZED_ARG, SETTINGS_ARG].into_iter().find(|p| args.iter().any(|a| a == p)).unwrap_or("");
                 if elevation::relaunch_elevated(pass) {
                     return;
                 }
@@ -1795,7 +1827,14 @@ fn main() {
                 graceful_exit(app);
             } else if !args.iter().any(|a| a == MINIMIZED_ARG) {
                 // A second sign-in start (a leftover entry beside the admin task) stays quiet.
+                let settings = args.iter().any(|a| a == SETTINGS_ARG);
+                if settings {
+                    WANT_SETTINGS.store(true, Ordering::SeqCst);
+                }
                 show_main(app);
+                if settings {
+                    let _ = app.emit("katsudo-settings", ());
+                }
             }
         }));
     }
@@ -1817,8 +1856,7 @@ fn main() {
             std::fs::create_dir_all(&data_dir)?;
             import::cleanup_tmp(&data_dir.join("tmp"));
             let db_path = data_dir.join("katsudo.db");
-            let write = db::open(&db_path)?;
-            db::migrate(&write)?;
+            let write = open_database(&db_path);
             // Nothing is tracking yet, so no title is half way to being stored.
             let _ = db::prune_titles(&write);
             let _ = write.execute_batch("PRAGMA optimize;");
@@ -1835,6 +1873,7 @@ fn main() {
             listen_for_quit(app.handle().clone());
             // Started at sign-in, the window isn't made at all until it is opened; otherwise show it.
             if !std::env::args().any(|a| a == MINIMIZED_ARG) {
+                WANT_SETTINGS.store(std::env::args().any(|a| a == SETTINGS_ARG), Ordering::SeqCst);
                 show_main(app.handle());
             }
 
@@ -1939,6 +1978,7 @@ fn main() {
             flow_report,
             get_app_keys,
             get_launch,
+            take_settings_request,
             get_pcs,
             check_update,
             get_key_layout,

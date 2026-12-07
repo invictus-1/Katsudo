@@ -171,12 +171,23 @@ pub fn start(write: Arc<Mutex<Connection>>) {
         .spawn(move || {
             let away = away_limit();
             let mut session: Option<Session> = None;
+            let mut looked = Instant::now();
             loop {
                 // Ten times a second only while a game is in front or a session is open.
                 let busy = session.is_some() || IN_GAME.load(Ordering::Relaxed) != 0;
                 std::thread::sleep(Duration::from_millis(if busy { 50 } else { 500 }));
                 let game = IN_GAME.load(Ordering::Relaxed);
                 let now = Instant::now();
+                // The PC slept: the session ended there, rather than holding hours of nothing.
+                if now.duration_since(looked) > Duration::from_secs(60) {
+                    if let Some(s) = session.take() {
+                        if let Err(e) = save(&write, &s) {
+                            eprintln!("katsudo: rhythm session not saved: {e}");
+                        }
+                        *live().lock().unwrap() = None;
+                    }
+                }
+                looked = now;
                 if let Some(s) = session.as_mut() {
                     // Close every whole second since the last one.
                     while now.duration_since(s.tick) >= Duration::from_secs(1) {

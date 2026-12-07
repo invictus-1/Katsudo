@@ -90,7 +90,7 @@ struct State {
     app_ids: HashMap<String, (i64, String)>,
     title_ids: HashMap<String, i64>,
     pending: Pending,
-    last_net: Option<(u64, u64)>,
+    last_net: win::NetTotals,
 }
 
 impl State {
@@ -149,6 +149,21 @@ impl State {
     }
 }
 
+/// Bytes received and sent since `last`, which is brought up to date. Each interface is compared
+/// with itself, so one that goes away for a while and comes back isn't counted twice. One never
+/// seen before starts from here; one whose counter went back started over.
+fn net_since(last: &mut win::NetTotals, now: win::NetTotals) -> (u64, u64) {
+    let more = |now: u64, before: u64| if now >= before { now - before } else { now };
+    let (mut down, mut up) = (0, 0);
+    for (id, (d, u)) in now {
+        if let Some((d0, u0)) = last.insert(id, (d, u)) {
+            down += more(d, d0);
+            up += more(u, u0);
+        }
+    }
+    (down, up)
+}
+
 /// Push a closed segment, split at local midnights; drop zero-length pieces.
 pub fn push_split(out: &mut Vec<Seg>, seg: Seg) {
     let mut s = seg;
@@ -178,13 +193,14 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         app_ids: HashMap::new(),
         title_ids: HashMap::new(),
         pending: Pending::default(),
-        last_net: win::net_totals(),
+        last_net: win::net_totals().unwrap_or_default(),
     };
     let mut last_tick = db::now_secs();
     let mut last_flush = last_tick;
     // Calls and videos: last checked, the answer, and the last moment one kept you present.
     let (mut presence_checked, mut presence, mut present_until) = (0i64, false, 0i64);
 
+    let mut watch = hooks::Watch::default();
     let mut restored = control.restored.load(Ordering::SeqCst);
     loop {
         std::thread::sleep(TICK);
@@ -208,9 +224,18 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         }
         hooks::ENABLED.store(!paused && control.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
 
+        // Windows quietly drops a hook that once answered too slowly: set them again.
+        if win::last_input().is_some_and(|at| watch.tick(at, hooks::SEEN_KEYS.load(Ordering::Relaxed), hooks::SEEN_MOUSE.load(Ordering::Relaxed))) {
+            hooks::renew();
+        }
+
         // A long gap means the machine slept: end everything where the gap began.
         if gap > 30 {
             st.close_all(now - gap + 1);
+        } else if gap < 0 {
+            // The clock was set back: end everything at the last moment known, and start from now.
+            st.close_all(now - gap);
+            (last_flush, presence_checked, present_until) = (last_flush.min(now), 0, present_until.min(now));
         }
 
         let mut app_name = None;
@@ -250,15 +275,18 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                             app_name = Some(name);
                             let title = fg.title.trim().to_string();
                             if control.track_titles.load(Ordering::Relaxed) && !title.is_empty() {
-                                if let Some(tid) = resolve_title(&write, &mut st, &title) {
-                                    st.ensure(LANE_DOC, tid, Some(app_id), now);
+                                match resolve_title(&write, &mut st, &title) {
+                                    Some(tid) => st.ensure(LANE_DOC, tid, Some(app_id), now),
+                                    // Couldn't be looked up: don't credit this time to the last title.
+                                    None => st.close(LANE_DOC, now),
                                 }
                                 title_text = Some(title);
                             } else {
                                 st.close(LANE_DOC, now);
                             }
                         } else {
-                            // The app couldn't be looked up: don't credit this time to the last one.
+                            // The app couldn't be looked up: don't credit this time or input to the last one.
+                            hooks::CURRENT_APP.store(0, Ordering::Relaxed);
                             st.close(LANE_APP, now);
                             st.close(LANE_DOC, now);
                         }
@@ -308,14 +336,14 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         if quitting || now - last_flush >= FLUSH_EVERY {
             last_flush = now;
             st.pending.counts.merge(hooks::take());
-            if let Some((down, up)) = win::net_totals() {
-                if let Some((d0, u0)) = st.last_net {
-                    let key = db::local_day_hour(now);
-                    let e = st.pending.net.entry(key).or_default();
-                    e.0 += down.saturating_sub(d0);
-                    e.1 += up.saturating_sub(u0);
+            if let Some(totals) = win::net_totals() {
+                let (down, up) = net_since(&mut st.last_net, totals);
+                // Paused means nothing is recorded, network use included.
+                if !paused {
+                    let e = st.pending.net.entry(db::local_day_hour(now)).or_default();
+                    e.0 += down;
+                    e.1 += up;
                 }
-                st.last_net = Some((down, up));
             }
             let guard = if quitting { write.lock().ok() } else { write.try_lock().ok() };
             if let Some(conn) = guard {
@@ -449,4 +477,20 @@ fn flush(conn: &Connection, p: &Pending, now: i64) -> anyhow::Result<()> {
     }
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_returning_adapter_is_not_counted_twice() {
+        let of = |v: &[(u64, u64, u64)]| v.iter().map(|(id, d, u)| (*id, (*d, *u))).collect::<win::NetTotals>();
+        let mut last = of(&[(1, 1000, 100), (2, 5000, 500)]);
+        assert_eq!(net_since(&mut last, of(&[(1, 1100, 110), (2, 5000, 500)])), (100, 10));
+        assert_eq!(net_since(&mut last, of(&[(1, 1200, 120)])), (100, 10), "adapter 2 went away");
+        assert_eq!(net_since(&mut last, of(&[(1, 1200, 120), (2, 5050, 505)])), (50, 5), "and came back");
+        assert_eq!(net_since(&mut last, of(&[(1, 30, 3), (2, 5050, 505)])), (30, 3), "adapter 1 started over");
+        assert_eq!(net_since(&mut last, of(&[(3, 9000, 900)])), (0, 0), "a new one starts from here");
+    }
 }

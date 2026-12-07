@@ -166,7 +166,7 @@ mod imp {
     /// Open a file or link through Explorer, which runs without admin rights, so nothing an
     /// elevated copy opens (a browser, most of all) inherits them.
     pub fn open_unelevated(target: &str) -> bool {
-        let explorer = std::env::var_os("WINDIR").map(|w| Path::new(&w).join("explorer.exe")).unwrap_or_else(|| "explorer.exe".into());
+        let explorer = crate::win::system_dir().with_file_name("explorer.exe");
         std::process::Command::new(explorer).arg(target).spawn().is_ok()
     }
 
@@ -198,7 +198,7 @@ mod imp {
     fn schtasks(args: &[&str]) -> bool {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("schtasks")
+        std::process::Command::new(crate::win::system_dir().join("schtasks.exe"))
             .args(args)
             .creation_flags(CREATE_NO_WINDOW)
             .output()
@@ -235,8 +235,23 @@ mod imp {
         // UTF-16 with a byte-order mark, so any path or account name survives.
         let file = std::env::temp_dir().join(format!("katsudo-task-{}.xml", std::process::id()));
         let bytes: Vec<u8> = [0xFEFFu16].into_iter().chain(xml.encode_utf16()).flat_map(u16::to_le_bytes).collect();
-        std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+        std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
+        // Anything of yours can write to that folder, and what the file names will run as
+        // administrator: hold it so it can't be changed or swapped, and check it is still ours.
+        let held = {
+            use std::io::Read;
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_SHARE_READ: u32 = 1;
+            let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&file).map_err(|e| e.to_string())?;
+            let mut on_disk = Vec::new();
+            held.read_to_end(&mut on_disk).map_err(|e| e.to_string())?;
+            if on_disk != bytes {
+                return Err("Another program changed the sign-in task while it was being made, so it wasn't added.".into());
+            }
+            held
+        };
         let ok = schtasks(&["/Create", "/TN", &name, "/XML", &file.to_string_lossy(), "/F"]);
+        drop(held);
         let _ = std::fs::remove_file(&file);
         if !ok {
             return Err("Windows didn't accept the sign-in task.".into());

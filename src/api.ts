@@ -323,6 +323,7 @@ export const api = {
   rhythmLive: () => invoke<RhythmLive | null>('get_rhythm_live'),
   setRhythmGame: (key: string, game: boolean) => saving('That change wasn’t saved.', invoke<void>('set_rhythm_game', { key, game })),
   status: () => invoke<Status>('get_status'),
+  takeSettingsRequest: () => invoke<boolean>('take_settings_request'),
   live: () => invoke<Live>('get_live'),
   setPaused: (minutes: number | null) => saving('Tracking couldn’t be paused or resumed.', invoke<void>('set_paused', { minutes })),
   settings: () => invoke<Settings>('get_settings'),

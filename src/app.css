@@ -140,6 +140,7 @@ body { overflow: hidden; user-select: none; }
 .ov-grid { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(0, 1.3fr); gap: var(--space-6); align-items: start; }
 @container (max-width: 1100px) { .ov-grid { grid-template-columns: 1fr; } }
 .ov-field { display: flex; flex-direction: column; gap: var(--space-2); }
+.ov-field .kt-seg { flex-wrap: wrap; align-self: flex-start; }
 .ov-presets { flex-wrap: wrap; }
 .ov-url { padding: 6px 10px; background: var(--surface-300); border-radius: var(--radius-sm); user-select: all; }
 .ov-hint { margin: 0; }

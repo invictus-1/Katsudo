@@ -235,6 +235,8 @@ fn respond(s: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io:
 fn serve(mut s: TcpStream) -> std::io::Result<()> {
     s.set_nonblocking(false)?;
     s.set_read_timeout(Some(Duration::from_secs(3)))?;
+    // A page that stopped reading lets go of its place instead of holding it for good.
+    s.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     while !buf.windows(4).any(|w| w == b"\r\n\r\n") {

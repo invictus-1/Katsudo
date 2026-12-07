@@ -197,6 +197,13 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
     setTimelineOpened((n) => n + 1);
     setViewState('timeline');
   };
+  // Started with --settings, here or by a second copy that handed the request over.
+  useEffect(() => {
+    const go = () => { api.takeSettingsRequest().then((want) => { if (want) setViewState('settings'); }, () => {}); };
+    const off = listen('katsudo-settings', go);
+    off.then(go, go);
+    return () => { off.then((f) => f(), () => {}); };
+  }, []);
   const status = useData(api.status, [], 5000);
   const s = status.data;
   const theme: ThemeId = resolveTheme(appearance.theme);
