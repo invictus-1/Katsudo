@@ -4,6 +4,8 @@
 
 ![Today in the 1986 Synthwave era](docs/screenshots/today-synthwave.png)
 
+**Want the whole suite?** [Get Seikatsu](https://github.com/invictus-1/Seikatsu/releases/latest): one installer for every app, and it keeps them up to date.
+
 <sub>All screenshots use generated demo data (`scripts/demo-data.py`): a made-up person who codes by day and plays osu! at night.</sub>
 
 ## 🔒 Nothing leaves your PC
@@ -32,14 +34,14 @@ Each import shows what it found first, backs up Katsudō, runs in one transactio
 
 | | |
 | --- | --- |
-| ![Input: full keyboard and mouse heatmaps](docs/screenshots/keyboard-mouse.png) | **Keyboard and mouse heatmaps.** 60%, TKL or full layouts with numpad; instant per-key counts on hover. Where you click and where your pointer travels, drawn over your real monitor layout. |
+| ![Keyboard and mouse heatmaps](docs/screenshots/keyboard-mouse.png) | **Keyboard and mouse heatmaps.** 60%, TKL or full layouts with numpad, ANSI or ISO; instant per-key counts on hover. Where you click and where your pointer travels, drawn over your real monitor layout. Between the two, how the work is split over your hands and fingers. |
 | ![Rhythm mode](docs/screenshots/rhythm.png) | **Rhythm mode.** Every osu!, Quaver, Etterna, StepMania (and 35+ more) session kept second by second: true peak keys per second, streams of 10+ a second, personal bests per game. The live counter is exact at 1,000 presses a second. |
 | ![Year in review](docs/screenshots/year-in-review.png) | **Year in review.** A Spotify-Wrapped-style set of cards for any year: hours, top apps and sites, keys, your peak hour, rhythm games, vs last year. Hide anything, save as images. |
 | ![Compare periods](docs/screenshots/compare.png) | **Compare periods.** This week vs last, this month vs a year ago, or any two ranges: totals or per day, day by day, hour of day, apps and sites. |
 | ![Command palette](docs/screenshots/palette.png) | **Ctrl K everything.** Jump anywhere, switch era, or search every app, window and site in your whole history, with total time, first and last seen and busiest days, in milliseconds. |
 | ![Flow](docs/screenshots/flow.png) | **Flow and tags.** Deep-work stretches found for you (one task, no long breaks or switching), with your best hours and longest sessions. Tag time by app, window or site with rules that re-tag your whole history in seconds; export to CSV. |
 | <img src="docs/screenshots/receipt.png" alt="Daily receipt" width="220"> | **Daily receipt.** Any day as a thermal-paper slip: itemised by app with keys per minute, departments from your tags, time in flow, input totals and a barcode that really scans. Print it (80 mm receipt printers too) or save it as an image. Switch to Week for the weekly statement: a line per day, the items of the week and how it compares with the week before. |
-| ![Timeline](docs/screenshots/timeline.png) | **Timeline.** Activity, apps, documents and keys per hour for any day, ManicTime style. |
+| ![Timeline](docs/screenshots/timeline.png) | **Timeline.** Activity, apps, documents, tags, flow and keys per hour for any day, ManicTime style. |
 | ![Stream overlay](docs/screenshots/overlay.png) | **Stream overlay for OBS.** Keys per second and a key viewer with rising trails, in any era, from a local page. |
 
 **Goals and limits** are there if you want them, off until you turn them on in Settings: a daily target or cap for an app or a tag (at least 2 h of writing, at most 1 h of a game), a meter for each on Today, and a small note when one is reached.
@@ -54,9 +56,9 @@ From 1645 to somewhere else. Every era is a full theme with its own type, art, a
 | **1996 Beige Box** | **Night shift** | **Paper** |
 | ![Beige Box](docs/screenshots/today-beige.png) | ![Night shift](docs/screenshots/today-dark.png) | ![Paper](docs/screenshots/today-light.png) |
 
-**New in 0.16:** 1645 Ronin, 1830 Ukiyo-e, 1889 Steampunk, 1958 Ramen shop, 1995 Anime, 2077 Cyberpunk, 2350 Starship, ???? Signal, and Vapor by day and by night.
+**The other ten:** 1645 Ronin, 1830 Ukiyo-e, 1889 Steampunk, 1958 Ramen shop, 1995 Anime, 2077 Cyberpunk, 2350 Starship, ???? Signal, and Vapor by day and by night.
 
-![Ten new eras: Ronin, Ukiyo-e, Steampunk, Ramen shop, Anime, Cyberpunk, Starship, Signal, Vapor and Vapor night](docs/screenshots/eras-new.png)
+![The other ten eras: Ronin, Ukiyo-e, Steampunk, Ramen shop, Anime, Cyberpunk, Starship, Signal, Vapor and Vapor night](docs/screenshots/eras-new.png)
 
 | Welcome: Synthwave | Welcome: Arcade | Welcome: Phosphor |
 | --- | --- | --- |
@@ -70,7 +72,7 @@ Rust and Tauri, using the WebView already built into Windows instead of shipping
 
 ## Install
 
-**[Download the latest Katsudo-Setup.exe](https://github.com/invictus-1/katsudo/releases/latest)** (Windows 10 and 11, about 9 MB), or build it yourself (below). It installs per user (no admin prompt), can start with Windows, upgrades in place without losing a count, and uninstalls cleanly (your data stays unless you choose otherwise). It isn't code-signed yet, so SmartScreen will warn the first time (More info → Run anyway).
+**[Download the latest Katsudo-Setup.exe](https://github.com/invictus-1/katsudo/releases/latest)** (Windows 10 and 11, about 9 MB), or build it yourself (below). It installs per user (no admin prompt), can start with Windows, upgrades in place without losing a count, and uninstalls cleanly (your data stays unless you choose otherwise). If your PC is missing WebView2, Setup offers to get it from Microsoft. It isn't code-signed yet, so SmartScreen will warn the first time (More info → Run anyway).
 
 ### Try it with demo data
 
@@ -79,6 +81,12 @@ python scripts/demo-data.py demo/katsudo.db
 ```
 
 Then start Katsudō with `KATSUDO_DATA_DIR=demo` and `KATSUDO_DEMO=1`: it shows the made-up history and records nothing.
+
+## Part of the 生活 Suite
+
+<a href="https://github.com/invictus-1/Seikatsu/releases/latest"><img src="https://raw.githubusercontent.com/invictus-1/Seikatsu/main/docs/banner.svg" width="100%" alt="Seikatsu: one home for the whole suite"></a>
+
+Katsudō is one of the apps in the 生活 Suite. [**Seikatsu**](https://github.com/invictus-1/Seikatsu/releases/latest) is the hub: pick the apps you want, install them together, and update them all from one window. [See the whole suite](https://github.com/invictus-1/Seikatsu).
 
 ## Build
 
@@ -96,9 +104,9 @@ npx tauri dev
 npm run setup
 ```
 
-`npm run setup` builds Katsudō and then the installer around it into `release/`.
+`npm run setup` builds Katsudō and then the installer around it into `release/`. Move `dist` and `installer/dist` from an earlier build away first: it won't start while they're there.
 
-Useful switches: `KATSUDO_DATA_DIR=<folder>` runs a separate copy on its own data; `katsudo selftest` checks the input counter under load; `katsudo import <manictime|whatpulse> <source> <katsudo.db>` imports from the command line.
+Useful switches: `KATSUDO_DATA_DIR=<folder>` runs a separate copy on its own data; `katsudo --settings` opens Settings; `katsudo selftest` checks the input counter under load; `katsudo import <manictime|whatpulse> <source> <katsudo.db>` imports from the command line.
 
 ## Roadmap
 
