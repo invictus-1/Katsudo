@@ -1,33 +1,37 @@
-//! Running as administrator, by choice. Windows shows an app that isn't elevated no input that
-//! goes to an elevated window, so games that run as administrator (many with anti-cheat)
-//! count nothing unless Katsudō is elevated too.
+//! What needs administrator rights, and getting along with a Katsudō that has them.
 //!
-//! With the setting on, a copy started without admin rights restarts itself elevated (Windows
-//! asks), and "start with Windows" becomes a sign-in task that starts it elevated without
-//! asking. The choice lives in HKCU\Software\Katsudo so it is known before the database opens,
-//! and so the installer can see it.
+//! Katsudō runs without. The one thing that needs them is the counter for apps run as administrator
+//! (counter.rs): adding it to Program Files and to sign-in, and taking it away again. Windows asks
+//! for each. The choice lives in HKCU\Software\Katsudo, where the installer sees it too.
+//!
+//! You can still start Katsudō itself as administrator by hand; then it sees everything itself.
 
 #[cfg(windows)]
 mod imp {
-    use std::path::Path;
+    use std::path::PathBuf;
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     use windows::core::{HSTRING, PCWSTR, PWSTR};
-    use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HLOCAL, LPARAM, WPARAM};
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HLOCAL, LPARAM, WAIT_OBJECT_0, WPARAM};
     use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
     use windows::Win32::Security::{
         GetTokenInformation, TokenElevation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
     };
     use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenMutexW, OpenProcessToken, MUTEX_ALL_ACCESS};
-    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetExitCodeProcess, OpenMutexW, OpenProcessToken, WaitForSingleObject, MUTEX_ALL_ACCESS};
+    use windows::Win32::UI::Shell::{
+        FOLDERID_ProgramFiles, SHGetKnownFolderPath, ShellExecuteExW, KF_FLAG_DEFAULT, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, ChangeWindowMessageFilterEx, FindWindowW, GetWindowThreadProcessId, SendMessageTimeoutW,
-        MSGFLT_ALLOW, SMTO_NORMAL, SW_SHOWNORMAL, WM_COPYDATA,
+        MSGFLT_ALLOW, SMTO_NORMAL, SW_HIDE, WM_COPYDATA,
     };
 
     const KEY: &str = r"Software\Katsudo";
     /// The single-instance plugin's names, from the bundle identifier (tauri.conf.json).
     const IDENT: &str = "app.katsudo.desktop";
+    /// The lock a running Katsudō holds.
+    pub const LOCK: &str = "app.katsudo.desktop-sim";
     /// The plugin's payload tag: cwd and arguments separated by NUL.
     const COPYDATA_NUL: usize = 1543;
 
@@ -50,17 +54,6 @@ mod imp {
         }
     }
 
-    /// The "run as administrator" setting.
-    pub fn wanted() -> bool {
-        key().and_then(|k| k.get_value::<u32, _>("RunAsAdmin").ok()).is_some_and(|v| v != 0)
-    }
-
-    pub fn set_wanted(on: bool) {
-        if let Some(k) = key() {
-            let _ = if on { k.set_value("RunAsAdmin", &1u32) } else { k.delete_value("RunAsAdmin") };
-        }
-    }
-
     pub enum Instance {
         None,
         /// Running, and this process can reach its lock: the single-instance plugin handles it.
@@ -73,7 +66,7 @@ mod imp {
     /// Whether another copy is running, asking for the same access the plugin's lock needs.
     pub fn instance() -> Instance {
         unsafe {
-            match OpenMutexW(MUTEX_ALL_ACCESS, false, &HSTRING::from(format!("{IDENT}-sim"))) {
+            match OpenMutexW(MUTEX_ALL_ACCESS, false, &HSTRING::from(LOCK)) {
                 Ok(h) => {
                     let _ = CloseHandle(h);
                     Instance::Reachable
@@ -120,47 +113,28 @@ mod imp {
         }
     }
 
-    /// Mark that this copy is about to hand over to another, which then waits for it to go.
-    pub fn begin_handoff() {
-        if let Some(k) = key() {
-            let _ = k.set_value("Handoff", &(crate::db::now_secs() as u64));
-        }
-    }
-
-    pub fn cancel_handoff() {
-        if let Some(k) = key() {
-            let _ = k.delete_value("Handoff");
-        }
-    }
-
-    /// The copy taking over waits (up to 10 s) for the one that started it to save and quit.
-    pub fn wait_for_handoff() {
-        let Some(k) = key() else { return };
-        let Ok(at) = k.get_value::<u64, _>("Handoff") else { return };
-        let _ = k.delete_value("Handoff");
-        if (crate::db::now_secs() as u64).saturating_sub(at) > 60 {
-            return;
-        }
-        let started = std::time::Instant::now();
-        while !matches!(instance(), Instance::None) && started.elapsed().as_secs() < 10 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    }
-
-    /// Start this exe elevated. False if Windows refused or you said no.
-    pub fn relaunch_elevated(args: &str) -> bool {
-        let Ok(exe) = std::env::current_exe() else { return false };
+    /// Run this exe elevated and wait for its answer. None if Windows refused or you said no.
+    fn run_elevated(args: &str) -> Option<u32> {
+        let exe = std::env::current_exe().ok()?;
         let (exe, args) = (HSTRING::from(exe.as_os_str()), HSTRING::from(args));
         let mut info = SHELLEXECUTEINFOW {
             cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOASYNC,
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS,
             lpVerb: windows::core::w!("runas"),
             lpFile: PCWSTR(exe.as_ptr()),
             lpParameters: PCWSTR(args.as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
+            nShow: SW_HIDE.0,
             ..Default::default()
         };
-        unsafe { ShellExecuteExW(&mut info).is_ok() }
+        unsafe {
+            ShellExecuteExW(&mut info).ok()?;
+            let mut code = 1u32;
+            if WaitForSingleObject(info.hProcess, 60_000) == WAIT_OBJECT_0 {
+                let _ = GetExitCodeProcess(info.hProcess, &mut code);
+            }
+            let _ = CloseHandle(info.hProcess);
+            Some(code)
+        }
     }
 
     /// Open a file or link through Explorer, which runs without admin rights, so nothing an
@@ -170,7 +144,7 @@ mod imp {
         std::process::Command::new(explorer).arg(target).spawn().is_ok()
     }
 
-    fn user_sid() -> Option<String> {
+    pub fn user_sid() -> Option<String> {
         unsafe {
             let mut token = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
@@ -190,11 +164,6 @@ mod imp {
         }
     }
 
-    /// One sign-in task per Windows account (tasks are machine-wide).
-    fn task_name() -> Option<String> {
-        user_sid().map(|sid| format!("Katsudo-{sid}"))
-    }
-
     fn schtasks(args: &[&str]) -> bool {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -205,19 +174,41 @@ mod imp {
             .is_ok_and(|o| o.status.success())
     }
 
-    pub fn task_exists() -> bool {
-        task_name().is_some_and(|n| schtasks(&["/Query", "/TN", &n]))
+    /// One sign-in task per Windows account (tasks are machine-wide).
+    fn counter_task(sid: &str) -> String {
+        format!("Katsudo-counter-{sid}")
     }
 
-    /// The sign-in task: starts this exe in the tray, elevated, without asking. Needs admin.
-    pub fn create_task(exe: &Path) -> Result<(), String> {
-        let sid = user_sid().ok_or("couldn't read your Windows account")?;
-        let name = format!("Katsudo-{sid}");
+    /// Up to 1.6 "run as administrator" started all of Katsudō that way at sign-in, from your user
+    /// folder, where any program could have put another katsudo.exe in its place.
+    fn old_task(sid: &str) -> String {
+        format!("Katsudo-{sid}")
+    }
+
+    /// Where the counter lives, one per Windows account. Asked of Windows itself: the environment
+    /// is something your other programs can change.
+    fn counter_dir(sid: &str) -> Option<PathBuf> {
+        unsafe {
+            let p = SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None).ok()?;
+            let dir = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as _));
+            Some(PathBuf::from(dir?).join("Katsudo Counter").join(sid))
+        }
+    }
+
+    /// Put the counter in Program Files, have it start at sign-in, and start it. Needs admin.
+    fn install_counter(sid: &str) -> Option<()> {
+        remove_counter(sid);
+        let dir = counter_dir(sid)?;
+        let exe = dir.join("katsudo-counter.exe");
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::copy(std::env::current_exe().ok()?, &exe).ok()?;
+        let name = counter_task(sid);
         let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let xml = format!(
             r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Starts Katsudō as administrator when you sign in, so input in games that run as administrator is counted.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Counts keys and clicks for Katsudō in apps that run as administrator. Katsudō's settings turn it off.</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{sid}</UserId></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
@@ -227,51 +218,127 @@ mod imp {
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>4</Priority>
   </Settings>
-  <Actions Context="Author"><Exec><Command>{}</Command><Arguments>{}</Arguments></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>{}</Command><Arguments>{COUNTER_ARG}</Arguments></Exec></Actions>
 </Task>"#,
-            esc(&exe.to_string_lossy()),
-            crate::MINIMIZED_ARG
+            esc(&exe.to_string_lossy())
         );
-        // UTF-16 with a byte-order mark, so any path or account name survives.
-        let file = std::env::temp_dir().join(format!("katsudo-task-{}.xml", std::process::id()));
+        // UTF-16 with a byte-order mark. Beside the counter, where no ordinary program can change it.
+        let file = dir.join("task.xml");
         let bytes: Vec<u8> = [0xFEFFu16].into_iter().chain(xml.encode_utf16()).flat_map(u16::to_le_bytes).collect();
-        std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
-        // Anything of yours can write to that folder, and what the file names will run as
-        // administrator: hold it so it can't be changed or swapped, and check it is still ours.
-        let held = {
-            use std::io::Read;
-            use std::os::windows::fs::OpenOptionsExt;
-            const FILE_SHARE_READ: u32 = 1;
-            let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&file).map_err(|e| e.to_string())?;
-            let mut on_disk = Vec::new();
-            held.read_to_end(&mut on_disk).map_err(|e| e.to_string())?;
-            if on_disk != bytes {
-                return Err("Another program changed the sign-in task while it was being made, so it wasn't added.".into());
-            }
-            held
-        };
+        std::fs::write(&file, bytes).ok()?;
         let ok = schtasks(&["/Create", "/TN", &name, "/XML", &file.to_string_lossy(), "/F"]);
-        drop(held);
         let _ = std::fs::remove_file(&file);
         if !ok {
-            return Err("Windows didn't accept the sign-in task.".into());
+            remove_counter(sid);
+            return None;
         }
-        // The uninstaller removes it by this name.
+        schtasks(&["/Run", "/TN", &name]);
+        Some(())
+    }
+
+    /// Stop the counter and take it away, along with the old sign-in task. Needs admin. False if
+    /// something would still start at sign-in.
+    fn remove_counter(sid: &str) -> bool {
+        let mut gone = true;
+        for name in [counter_task(sid), old_task(sid)] {
+            if schtasks(&["/Query", "/TN", &name]) {
+                // The old task may be what started this very copy: that one isn't ended.
+                if name == counter_task(sid) {
+                    schtasks(&["/End", "/TN", &name]);
+                }
+                gone &= schtasks(&["/Delete", "/TN", &name, "/F"]);
+            }
+        }
+        if let Some(dir) = counter_dir(sid) {
+            let exe = dir.join("katsudo-counter.exe");
+            // Windows needs a moment to let go of an exe that just ended.
+            for _ in 0..30 {
+                if !exe.exists() || std::fs::remove_file(&exe).is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            let _ = std::fs::remove_dir(&dir);
+            let _ = dir.parent().map(std::fs::remove_dir); // only if no other account uses it
+        }
+        gone
+    }
+
+    pub const COUNTER_ARG: &str = "counter";
+    const ADD_ARG: &str = "counter-add";
+    const REMOVE_ARG: &str = "counter-remove";
+    /// For the uninstaller: take the counter away, if there is one. Windows asks.
+    const OFF_ARG: &str = "counter-off";
+    /// The process's answer when another account's password was given: a counter started by that
+    /// account's rights wouldn't see your windows.
+    const OTHER_ACCOUNT: u32 = 3;
+
+    /// `katsudo counter…`: the counter itself, or an elevated copy that adds or removes it.
+    /// None for any other start.
+    pub fn counter_command(args: &[String]) -> Option<i32> {
+        match args.get(1)?.as_str() {
+            COUNTER_ARG => crate::counter::run(),
+            how @ (ADD_ARG | REMOVE_ARG) => {
+                let Some(sid) = user_sid().filter(|s| args.get(2) == Some(s)) else { return Some(OTHER_ACCOUNT as i32) };
+                let ok = if how == ADD_ARG { install_counter(&sid).is_some() } else { remove_counter(&sid) };
+                return Some(!ok as i32);
+            }
+            OFF_ARG => return Some(((wanted() || outdated()) && set_counter(false).is_err()) as i32),
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    /// The setting. "RunAsAdmin" is how it was kept up to 1.6.
+    pub fn wanted() -> bool {
+        key().is_some_and(|k| ["Counter", "RunAsAdmin"].iter().any(|n| k.get_value::<u32, _>(n).is_ok_and(|v| v != 0)))
+    }
+
+    /// Still set up the old way.
+    pub fn outdated() -> bool {
+        key().is_some_and(|k| k.get_value::<u32, _>("RunAsAdmin").is_ok_and(|v| v != 0) || k.get_value::<String, _>("AdminTask").is_ok())
+    }
+
+    /// Add or remove the counter. Windows asks first, unless this copy is elevated already.
+    pub fn set_counter(on: bool) -> Result<(), String> {
+        let sid = user_sid().ok_or("Couldn't read your Windows account.")?;
+        crate::counter::unlink();
+        match run_elevated(&format!("{} {sid}", if on { ADD_ARG } else { REMOVE_ARG })) {
+            Some(0) => {}
+            Some(OTHER_ACCOUNT) => return Err("This only works in a Windows account that is an administrator itself, so nothing changed.".into()),
+            Some(_) => return Err(if on { "Windows didn't accept the counter, so it's off." } else { "Windows didn't remove the counter's sign-in task." }.into()),
+            None => return Err("Windows didn't give its OK, so nothing changed.".into()),
+        }
         if let Some(k) = key() {
-            let _ = k.set_value("AdminTask", &name);
+            let _ = if on { k.set_value("Counter", &1u32) } else { k.delete_value("Counter") };
+            let _ = k.delete_value("RunAsAdmin");
+            let _ = k.delete_value("AdminTask");
         }
         Ok(())
     }
 
-    pub fn delete_task() -> bool {
-        let Some(name) = task_name() else { return false };
-        let ok = schtasks(&["/Delete", "/TN", &name, "/F"]);
-        if ok {
-            if let Some(k) = key() {
-                let _ = k.delete_value("AdminTask");
+    /// Keep in touch with the counter: started late, or again, it is found within seconds.
+    pub fn watch_counter() {
+        std::thread::spawn(|| {
+            let mut tried = false;
+            loop {
+                if wanted() && !outdated() && !crate::counter::link() && !tried {
+                    // It should have started at sign-in. Your own task may be started by you.
+                    tried = true;
+                    if let Some(sid) = user_sid() {
+                        schtasks(&["/Run", "/TN", &counter_task(&sid)]);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
             }
-        }
-        ok
+        });
+    }
+
+    /// Security for something this process makes, kept for as long as it runs.
+    pub fn security(sddl: &str) -> Option<SECURITY_ATTRIBUTES> {
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(sddl), SDDL_REVISION_1, &mut sd, None).ok()? };
+        Some(SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() })
     }
 
     /// For the installer's quit event when this copy is elevated: the installer, which runs
@@ -281,11 +348,7 @@ mod imp {
             return None;
         }
         // SYSTEM and admins: all; signed-in users: signal and wait; medium integrity may signal.
-        let sddl = windows::core::w!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00100002;;;IU)S:(ML;;NW;;;ME)");
-        let mut sd = PSECURITY_DESCRIPTOR::default();
-        unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &mut sd, None).ok()? };
-        // Kept for the life of the process, like the event.
-        Some(SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() })
+        security("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00100002;;;IU)S:(ML;;NW;;;ME)")
     }
 }
 

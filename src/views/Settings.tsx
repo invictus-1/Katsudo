@@ -21,19 +21,16 @@ export function SettingsView({ status, appearance, onAppearance }: {
   const [adminNote, setAdminNote] = useState<string | null>(null);
   // If Windows can't be asked, show the page with both off rather than nothing at all.
   const autostart = { ...autostartData, data: autostartData.data ?? (autostartData.error ? false : null) };
-  const admin = { ...adminData, data: adminData.data ?? (adminData.error ? { wanted: false, elevated: false } : null) };
+  const admin = { ...adminData, data: adminData.data ?? (adminData.error ? { wanted: false, working: false } : null) };
   if (!data || autostart.data === null || admin.data === null) return <div className="page" />;
   const setAdmin = (v: boolean) => {
-    setAdminNote(v ? 'Restarting as administrator…' : 'Restarting…');
-    api.setAdmin(v).then(
-      (restarting) => { if (!restarting) { setAdminNote(null); admin.reload(); autostart.reload(); } },
-      (e) => { setAdminNote(String(e)); admin.reload(); },
-    );
+    setAdminNote('Windows asks for your OK…');
+    api.setAdmin(v).then(() => setAdminNote(null), (e) => setAdminNote(String(e))).finally(admin.reload);
   };
   const adminHint = adminNote
-    ?? (admin.data.wanted && !admin.data.elevated
-      ? 'On, but Windows wasn\'t asked or said no this time, so input in apps run as administrator isn\'t counted. Turn it off and on to try again.'
-      : 'Many games, often those with anti-cheat, run as administrator and hide their keys and clicks from apps that don\'t. Katsudō restarts as administrator (Windows asks first) and starts that way at sign-in without asking, so anything that can change files in your user folder could also start as administrator then.');
+    ?? (admin.data.wanted && !admin.data.working
+      ? 'On, but the counter isn\'t running, so input in apps run as administrator isn\'t counted. Turn it off and on to try again.'
+      : 'Many games, often those with anti-cheat, run as administrator and hide their keys and clicks. A small counter that runs as administrator counts them (Windows asks once). Which keys they were follows in batches, and the stream overlay can\'t show single keys there.');
 
   const set = (patch: Partial<Appearance>, key: 'theme' | 'ui_scale' | 'motion' | 'welcome', value: string) => {
     onAppearance({ ...appearance, ...patch });
@@ -135,7 +132,7 @@ export function SettingsView({ status, appearance, onAppearance }: {
             <Switch defaultChecked={data.track_input} label="Count keys and clicks"
               hint="Counts presses per key and per app. Never records what you type or in what order."
               onChange={(v) => api.setSetting('track_input', String(v))} />
-            <Switch checked={admin.data.wanted} label="Run as administrator" hint={adminHint} onChange={setAdmin} />
+            <Switch checked={admin.data.wanted} label="Count in apps run as administrator" hint={adminHint} onChange={setAdmin} />
             <Switch defaultChecked={data.presence_aware} label="Calls and videos count as present"
               hint="While the microphone or camera is in use, or a video keeps the screen on, you aren't marked away for not typing. Break nudges wait for calls to end."
               onChange={(v) => api.setSetting('presence_aware', String(v))} />

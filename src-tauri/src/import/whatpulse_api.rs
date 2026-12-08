@@ -168,6 +168,7 @@ impl Api {
     fn new(token: &str) -> Result<Self> {
         let tls = native_tls::TlsConnector::new()?;
         let agent = ureq::AgentBuilder::new()
+            .https_only(true)
             .tls_connector(std::sync::Arc::new(tls))
             .timeout(Duration::from_secs(30))
             .user_agent(concat!("Katsudo/", env!("CARGO_PKG_VERSION")))

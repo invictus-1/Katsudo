@@ -213,6 +213,9 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         if r != restored {
             restored = r;
             st.app_ids.clear();
+            if let Ok(mut ids) = hooks::APP_IDS.lock() {
+                *ids = None;
+            }
             st.title_ids.clear();
             (st.activity, st.app, st.doc) = (None, None, None);
             st.pending.segs.clear();
@@ -268,6 +271,11 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                         let key = db::app_key_from_path(&fg.exe_path);
                         if let Some((app_id, name)) = resolve_app(&write, &mut st, &key, &fg.exe_path) {
                             hooks::CURRENT_APP.store(app_id, Ordering::Relaxed);
+                            if crate::counter::linked() {
+                                if let Ok(mut ids) = hooks::APP_IDS.lock() {
+                                    ids.get_or_insert_default().insert(fg.exe_path.clone(), app_id);
+                                }
+                            }
                             if crate::rhythm::is_game(&key) {
                                 game = app_id;
                             }

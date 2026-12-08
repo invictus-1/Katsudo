@@ -27,8 +27,15 @@ pub struct CellCounts {
     pub moves: u64,
 }
 
-fn cell_of(x: i32, y: i32) -> (i32, i32) {
+pub fn cell_of(x: i32, y: i32) -> (i32, i32) {
     (x.div_euclid(CELL_PX), y.div_euclid(CELL_PX))
+}
+
+/// Pointer jumps this far are monitor switches or remote sessions, not travel.
+pub const TELEPORT_PX: f64 = 1500.0;
+
+pub fn distance(a: (i32, i32), b: (i32, i32)) -> f64 {
+    (((b.0 - a.0) as f64).powi(2) + ((b.1 - a.1) as f64).powi(2)).sqrt()
 }
 
 #[derive(Default, Clone, Copy)]
@@ -143,6 +150,7 @@ pub fn start_kps_sampler() {
             let mut day_checked = Instant::now();
             loop {
                 // Every 20 ms while keys are going; four times a second when the keyboard is still.
+                crate::counter::pump();
                 let still = KPS.load(Ordering::Relaxed) == 0 && KEYS_TOTAL.load(Ordering::Relaxed) == last_total;
                 std::thread::sleep(Duration::from_millis(if still { 250 } else { 20 }));
                 let now = Instant::now();
@@ -179,6 +187,63 @@ pub fn take() -> Counts {
     std::mem::take(&mut *counts().lock().unwrap())
 }
 
+/// Which app id each exe has, as the tracker finds out. Emptied when a backup is restored.
+pub static APP_IDS: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
+
+/// Add what the counter saw in administrators' windows (counter.rs). Presses per key come later
+/// than the presses themselves, by the exe they went to.
+pub fn add(keys: u32, clicks: u32, scrolls: u32, distance_px: f64, heaps: &[(String, Vec<(u32, u32)>)], cells: &[((i32, i32), CellCounts)]) {
+    if keys | clicks | scrolls == 0 && distance_px == 0.0 && heaps.is_empty() && cells.is_empty() {
+        return;
+    }
+    let Ok(mut c) = counts().lock() else { return };
+    KEYS_TOTAL.fetch_add(keys as u64, Ordering::Relaxed);
+    UNFLUSHED_KEYS.fetch_add(keys as i64, Ordering::Relaxed);
+    UNFLUSHED_CLICKS.fetch_add(clicks as i64, Ordering::Relaxed);
+    let a = c.per_app.entry(CURRENT_APP.load(Ordering::Relaxed)).or_default();
+    a.keys += keys as u64;
+    a.clicks += clicks as u64;
+    a.scrolls += scrolls as u64;
+    a.distance_px += distance_px;
+    for (exe, heap) in heaps {
+        let app = APP_IDS.lock().ok().and_then(|ids| ids.as_ref()?.get(exe).copied()).unwrap_or(0);
+        for (key, n) in heap {
+            *c.per_key.entry(*key).or_default() += *n as u64;
+            *c.per_app_key.entry((app, *key)).or_default() += *n as u64;
+        }
+    }
+    for (at, n) in cells {
+        let e = c.per_cell.entry(*at).or_default();
+        e.clicks += n.clicks;
+        e.moves += n.moves;
+    }
+}
+
+/// The last key to go down, and when (the event's own millisecond clock). Auto-repeat only ever
+/// repeats that key, at most a second apart.
+static LAST_DOWN_VK: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_DOWN_AT: AtomicU32 = AtomicU32::new(0);
+const REPEAT_GAP_MS: u32 = 1500;
+
+pub fn released(vk: u32) {
+    HELD[vk as usize].store(false, Ordering::Relaxed);
+}
+
+/// Held keys auto-repeat; count the press, not the repeats. A release can go unseen (it landed in
+/// an admin window, or on the lock screen), so a key already marked held is only a repeat if it is
+/// still the latest key down.
+pub fn is_press(vk: u32, time: u32) -> bool {
+    let was_held = HELD[vk as usize].swap(true, Ordering::Relaxed);
+    let last_vk = LAST_DOWN_VK.swap(vk, Ordering::Relaxed);
+    let gap = time.wrapping_sub(LAST_DOWN_AT.swap(time, Ordering::Relaxed));
+    !(was_held && last_vk == vk && gap < REPEAT_GAP_MS)
+}
+
+/// The key's number in the counts: its virtual key, numpad twins told apart.
+pub fn key_id(vk: u32, extended: bool) -> u32 {
+    if crate::keys::numpad_twin(vk, extended) { vk | crate::keys::NUMPAD_FLAG } else { vk }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -188,18 +253,13 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK, HOOKPROC, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
         MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOWS_HOOK_ID, WM_APP, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
-        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
+        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
     };
 
     /// Synthetic (injected) input is ignored unless KATSUDO_COUNT_INJECTED=1, which is for
     /// key remappers that re-inject presses, and for load-testing the counter.
     static COUNT_INJECTED: AtomicBool = AtomicBool::new(false);
     static LAST_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
-    /// The last key to go down, and when (the event's own millisecond clock). Auto-repeat
-    /// only ever repeats that key, at most a second apart.
-    static LAST_DOWN_VK: AtomicU32 = AtomicU32::new(u32::MAX);
-    static LAST_DOWN_AT: AtomicU32 = AtomicU32::new(0);
-    const REPEAT_GAP_MS: u32 = 1500;
 
     fn with_cell(at: (i32, i32), f: impl FnOnce(&mut CellCounts)) {
         if let Ok(mut c) = counts().lock() {
@@ -222,21 +282,13 @@ mod imp {
             let injected = kb.flags.0 & LLKHF_INJECTED.0 != 0 && !COUNT_INJECTED.load(Ordering::Relaxed);
             match wparam.0 as u32 {
                 // Releases are tracked even while paused, so no key is left marked as held.
-                WM_KEYUP | WM_SYSKEYUP => HELD[vk].store(false, Ordering::Relaxed),
+                WM_KEYUP | WM_SYSKEYUP => released(vk as u32),
                 WM_KEYDOWN | WM_SYSKEYDOWN if ENABLED.load(Ordering::Relaxed) => {
-                    // Held keys auto-repeat; count the press, not the repeats. A release can go
-                    // unseen (it landed in an admin window, or on the lock screen), so a key
-                    // already marked held is only a repeat if it is still the latest key down.
-                    let was_held = HELD[vk].swap(true, Ordering::Relaxed);
-                    let last_vk = LAST_DOWN_VK.swap(vk as u32, Ordering::Relaxed);
-                    let gap = kb.time.wrapping_sub(LAST_DOWN_AT.swap(kb.time, Ordering::Relaxed));
-                    let repeat = was_held && last_vk == vk as u32 && gap < REPEAT_GAP_MS;
-                    if !repeat && !injected {
+                    if is_press(vk as u32, kb.time) && !injected {
                         PRESSES[vk].fetch_add(1, Ordering::Relaxed);
                         KEYS_TOTAL.fetch_add(1, Ordering::Relaxed);
                         UNFLUSHED_KEYS.fetch_add(1, Ordering::Relaxed);
-                        let extended = kb.flags.0 & LLKHF_EXTENDED.0 != 0;
-                        let id = if crate::keys::numpad_twin(vk as u32, extended) { vk as u32 | crate::keys::NUMPAD_FLAG } else { vk as u32 };
+                        let id = key_id(vk as u32, kb.flags.0 & LLKHF_EXTENDED.0 != 0);
                         let app = CURRENT_APP.load(Ordering::Relaxed);
                         if let Ok(mut c) = counts().lock() {
                             c.per_app.entry(app).or_default().keys += 1;
@@ -267,9 +319,8 @@ mod imp {
                         let p = (m.pt.x, m.pt.y);
                         let prev = LAST_POS.lock().ok().and_then(|mut l| l.replace(p));
                         if let Some((x, y)) = prev {
-                            let d = (((p.0 - x) as f64).powi(2) + ((p.1 - y) as f64).powi(2)).sqrt();
-                            // Ignore teleports (monitor switches, remote sessions).
-                            if d < 1500.0 {
+                            let d = distance((x, y), p);
+                            if d < TELEPORT_PX {
                                 with_app(|a| a.distance_px += d);
                             }
                             // Only crossing into another square takes the lock: a handful of
@@ -308,32 +359,46 @@ mod imp {
         }
     }
 
-    /// Have the hook thread set both hooks again.
-    pub fn renew() {
+    fn tell(message: u32) {
         let thread = HOOK_THREAD.load(Ordering::SeqCst);
         if thread != 0 {
             unsafe {
-                let _ = PostThreadMessageW(thread, WM_APP, WPARAM(0), LPARAM(0));
+                let _ = PostThreadMessageW(thread, message, WPARAM(0), LPARAM(0));
             }
         }
     }
 
+    /// Have the hook thread set both hooks again.
+    pub fn renew() {
+        tell(WM_APP);
+    }
+
+    /// End the hook thread. Windows takes its hooks away with it.
+    pub fn stop() {
+        tell(WM_QUIT);
+        HOOK_THREAD.store(0, Ordering::SeqCst);
+    }
+
     pub fn start() {
         COUNT_INJECTED.store(std::env::var("KATSUDO_COUNT_INJECTED").is_ok_and(|v| v == "1"), Ordering::Relaxed);
+        start_with(Some(keyboard_proc), Some(mouse_proc));
+    }
+
+    pub fn start_with(on_key: HOOKPROC, on_mouse: HOOKPROC) {
         std::thread::Builder::new()
             .name("katsudo-input".into())
-            .spawn(|| unsafe {
+            .spawn(move || unsafe {
                 // Every key and mouse move waits for this thread, so it goes ahead of a busy game.
                 let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
                 let (mut keys, mut mouse) = (None, None);
-                set(&mut keys, WH_KEYBOARD_LL, Some(keyboard_proc));
-                set(&mut mouse, WH_MOUSE_LL, Some(mouse_proc));
+                set(&mut keys, WH_KEYBOARD_LL, on_key);
+                set(&mut mouse, WH_MOUSE_LL, on_mouse);
                 HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
                 // Low-level hooks are called on this thread's message loop.
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     if msg.message == WM_APP && msg.hwnd.0.is_null() {
-                        let ok = set(&mut keys, WH_KEYBOARD_LL, Some(keyboard_proc)) & set(&mut mouse, WH_MOUSE_LL, Some(mouse_proc));
+                        let ok = set(&mut keys, WH_KEYBOARD_LL, on_key) & set(&mut mouse, WH_MOUSE_LL, on_mouse);
                         RENEWED.fetch_add(ok as u32, Ordering::SeqCst);
                     }
                 }
@@ -427,7 +492,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{renew, selftest, selftest_held, selftest_renew, start};
+pub use imp::{renew, selftest, selftest_held, selftest_renew, start, start_with, stop};
 
 #[cfg(not(windows))]
 pub fn start() {}

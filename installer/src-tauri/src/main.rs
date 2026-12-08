@@ -321,6 +321,7 @@ fn info(launch: tauri::State<Launch>) -> Info {
         running: !running(&dir.join(APP_EXE)).is_empty(),
         autostart: !installed
             || reg::get(run_key(), RUN_VALUE).is_some()
+            // Up to 1.6, "run as administrator" started it from a sign-in task instead.
             || (reg::get_u32(app_key(), "RunAsAdmin").is_some_and(|v| v != 0) && reg::get(app_key(), "AdminTask").is_some()),
         desktop: installed && desktop_dir().is_some_and(|d| d.join("Katsudō.lnk").exists() || d.join("Katsudo.lnk").exists()),
         dir: dir.to_string_lossy().into_owned(),
@@ -405,12 +406,7 @@ fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<()> {
     } else {
         reg::delete_value(app_key(), "InitialTheme");
     }
-    if o.autostart && reg::get_u32(app_key(), "RunAsAdmin").is_some_and(|v| v != 0) {
-        // Set to run as administrator, Katsudō starts from its own sign-in task; this entry
-        // would only start a second copy that asks for admin rights.
-        reg::delete_value(run_key(), RUN_VALUE);
-        emit(app, 0.9, "starts with windows as administrator");
-    } else if o.autostart {
+    if o.autostart {
         reg::set_str(run_key(), RUN_VALUE, &format!("{} --minimized", quoted(&exe))).context("registering Katsudō with Windows")?;
         emit(app, 0.9, "starts with windows");
     } else {
@@ -445,9 +441,7 @@ fn do_uninstall(app: &AppHandle, dir: &Path, remove_data: bool) -> anyhow::Resul
     reg::delete_value(run_key(), RUN_VALUE);
     if !test_mode() {
         reg::delete_value(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", RUN_VALUE);
-        if let Some(task) = reg::get(app_key(), "AdminTask") {
-            delete_admin_task(&task);
-        }
+        remove_counter(dir);
     }
     reg::delete_tree(uninstall_key());
     reg::delete_tree(app_key());
@@ -491,40 +485,11 @@ fn system_dir() -> PathBuf {
     String::from_utf16_lossy(&buf[..n]).into()
 }
 
-/// The sign-in task Katsudō makes when set to run as administrator. Only an admin can remove
-/// it, so if the plain attempt is refused, Windows asks.
-#[cfg(windows)]
-fn delete_admin_task(name: &str) {
-    use std::os::windows::process::CommandExt;
-    use windows::core::{w, HSTRING, PCWSTR};
-    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // Only ever a name Katsudō gives its task, as it ends up on an administrator's command line.
-    if !name.starts_with("Katsudo-S-") || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return;
-    }
-    let schtasks = system_dir().join("schtasks.exe");
-    let removed = std::process::Command::new(&schtasks)
-        .args(["/Delete", "/TN", name, "/F"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !removed {
-        let file = HSTRING::from(schtasks.as_os_str());
-        let params = HSTRING::from(format!("/Delete /TN \"{name}\" /F"));
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOASYNC,
-            lpVerb: w!("runas"),
-            lpFile: PCWSTR(file.as_ptr()),
-            lpParameters: PCWSTR(params.as_ptr()),
-            nShow: 0, // hidden
-            ..Default::default()
-        };
-        unsafe {
-            let _ = ShellExecuteExW(&mut info);
-        }
-    }
+/// The counter for apps run as administrator is in Program Files, so Katsudō itself takes it away,
+/// and Windows asks. Without one, this does nothing.
+fn remove_counter(dir: &Path) {
+    let ok = std::process::Command::new(dir.join(APP_EXE)).arg("counter-off").status().is_ok_and(|s| s.success());
+    write_log(&format!("counter removed or not there: {ok}"));
 }
 
 #[tauri::command]

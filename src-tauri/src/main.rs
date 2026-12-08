@@ -3,6 +3,7 @@
 mod backup;
 mod breaks;
 mod compare;
+mod counter;
 mod db;
 mod elevation;
 mod flow;
@@ -623,25 +624,12 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
 
 #[tauri::command]
 fn get_autostart(app: AppHandle) -> CmdResult<bool> {
-    if elevation::wanted() && elevation::task_exists() {
-        return Ok(true);
-    }
     app.autolaunch().is_enabled().map_err(err)
 }
 
 #[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<()> {
     let l = app.autolaunch();
-    // As administrator, starting with Windows is the sign-in task (the ordinary entry would
-    // ask for admin rights at every sign-in).
-    if elevation::wanted() && elevation::is_elevated() {
-        if enabled {
-            elevation::create_task(&std::env::current_exe().map_err(err)?)?;
-        } else if elevation::task_exists() && !elevation::delete_task() {
-            return Err("Windows didn't remove the sign-in task.".into());
-        }
-        return l.disable().map_err(err);
-    }
     if enabled { l.enable() } else { l.disable() }.map_err(err)
 }
 
@@ -653,69 +641,52 @@ fn is_installed_copy() -> bool {
         && std::env::current_exe().is_ok_and(|p| !p.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target")))
 }
 
-/// Make "start with Windows" match the administrator setting: the sign-in task while it is on,
-/// the ordinary entry while it is off. Only an elevated copy can add or remove the task.
-fn reconcile_admin_autostart(app: &AppHandle) {
-    if !is_installed_copy() || !elevation::is_elevated() {
+/// From 1.6 and older: "run as administrator" started all of Katsudō that way. Put the counter in
+/// its place. Started by the old sign-in task this copy has the rights already, and nothing is
+/// asked; otherwise Windows asks, and if you say no, it's tried again at the next start.
+fn replace_old_admin_mode() {
+    let quiet = std::env::args().any(|a| a == MINIMIZED_ARG);
+    if !is_installed_copy() || !elevation::outdated() || (quiet && !elevation::is_elevated()) {
         return;
     }
-    let l = app.autolaunch();
-    if elevation::wanted() {
-        if l.is_enabled().unwrap_or(false) {
-            match std::env::current_exe().map_err(err).and_then(|exe| elevation::create_task(&exe)) {
-                Ok(()) => {
-                    let _ = l.disable();
-                }
-                Err(e) => eprintln!("katsudo: sign-in task: {e}"),
-            }
+    // The installer has already made the ordinary "start with Windows" entry.
+    std::thread::spawn(|| {
+        if let Err(e) = elevation::set_counter(elevation::wanted()) {
+            eprintln!("katsudo: counter: {e}");
         }
-    } else if elevation::task_exists() && elevation::delete_task() {
-        let _ = l.enable();
-    }
+    });
 }
 
 #[derive(Serialize)]
 struct Admin {
     /// The setting.
     wanted: bool,
-    /// Whether this copy actually has admin rights (you can say no when Windows asks).
-    elevated: bool,
+    /// Whether input in apps run as administrator is being counted.
+    working: bool,
 }
 
 #[tauri::command]
 fn get_admin() -> Admin {
-    Admin { wanted: elevation::wanted(), elevated: elevation::is_elevated() }
+    Admin { wanted: elevation::wanted(), working: counter::linked() || elevation::is_elevated() }
 }
 
-/// On: Katsudō restarts as administrator (Windows asks first). Off: it restarts without.
-/// True while it restarts. Async so the UAC prompt doesn't hold the window's thread.
+/// Add or remove the counter for apps run as administrator (Windows asks first). Async so the UAC
+/// prompt doesn't hold the window's thread.
 #[tauri::command]
-async fn set_admin(app: AppHandle, enabled: bool) -> CmdResult<bool> {
-    let elevated = elevation::is_elevated();
-    elevation::set_wanted(enabled);
-    if enabled == elevated {
-        reconcile_admin_autostart(&app);
-        return Ok(false);
+async fn set_admin(enabled: bool) -> CmdResult<()> {
+    if !is_installed_copy() {
+        return Err("Only an installed Katsudō can change this.".into());
     }
-    let restarted = if enabled {
-        elevation::begin_handoff();
-        elevation::relaunch_elevated("")
-    } else {
-        reconcile_admin_autostart(&app);
-        elevation::begin_handoff();
-        std::env::current_exe().is_ok_and(|exe| elevation::open_unelevated(&exe.to_string_lossy()))
-    };
-    if !restarted {
-        elevation::cancel_handoff();
-        if enabled {
-            elevation::set_wanted(false);
-            return Err("Windows didn't give Katsudō administrator rights, so nothing changed.".into());
+    tauri::async_runtime::spawn_blocking(move || {
+        elevation::set_counter(enabled)?;
+        // Give it a moment to start, so the page shows it working.
+        if enabled && !elevation::is_elevated() {
+            (0..25).any(|_| counter::link() || { std::thread::sleep(std::time::Duration::from_millis(200)); false });
         }
-        // Off, but the restart failed: it takes effect the next time Katsudō starts.
-        return Ok(false);
-    }
-    graceful_exit(&app);
-    Ok(true)
+        Ok(())
+    })
+    .await
+    .map_err(err)?
 }
 
 /// Open a web page in your browser. An elevated copy goes through Explorer, so the browser
@@ -1572,6 +1543,10 @@ fn open_database(path: &std::path::Path) -> Connection {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // First of all: these run as administrator, and do nothing but their one thing.
+    if let Some(code) = elevation::counter_command(&args) {
+        std::process::exit(code);
+    }
     if let (Some("bench"), Some(db_file), Some(day)) = (args.get(1).map(String::as_str), args.get(2), args.get(3)) {
         // `katsudo bench <katsudo.db> <day>`: time the UI's queries on a real database.
         let conn = db::open(std::path::Path::new(db_file)).expect("open");
@@ -1789,29 +1764,12 @@ fn main() {
             std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", PathBuf::from(dir).join("webview"));
         }
     }
-    // Run as administrator (elevation.rs), for the copy that keeps the single-instance lock.
-    if std::env::var_os("KATSUDO_DATA_DIR").is_none() {
-        // Restarted by a copy that is quitting: let it finish first.
-        elevation::wait_for_handoff();
-        let elevated = elevation::is_elevated();
-        match elevation::instance() {
-            // An elevated copy is running and Windows won't let this one open its lock, so the
-            // plugin would start a second tracker: pass the request on (open the window, or
-            // `--quit`) by hand and go. Usually the lock opens and the plugin forwards it.
-            elevation::Instance::Elevated if !elevated => {
-                elevation::forward();
-                return;
-            }
-            // The setting is on: start elevated instead (Windows asks). Refused, this copy runs
-            // as usual and only input in elevated windows goes uncounted.
-            elevation::Instance::None if !elevated && elevation::wanted() && !args.iter().any(|a| a == "--quit") => {
-                let pass = [MINIMIZED_ARG, SETTINGS_ARG].into_iter().find(|p| args.iter().any(|a| a == p)).unwrap_or("");
-                if elevation::relaunch_elevated(pass) {
-                    return;
-                }
-            }
-            _ => {}
-        }
+    // A copy started as administrator is running and Windows won't let this one open its lock, so
+    // the plugin would start a second tracker: pass the request on (open the window, or `--quit`)
+    // by hand and go. Usually the lock opens and the plugin forwards it.
+    if std::env::var_os("KATSUDO_DATA_DIR").is_none() && !elevation::is_elevated() && matches!(elevation::instance(), elevation::Instance::Elevated) {
+        elevation::forward();
+        return;
     }
     // The window library asks Windows for raw keyboard and mouse input while one of our windows
     // is focused, and Windows then stops calling this process's own low-level hooks: every key
@@ -1868,8 +1826,8 @@ fn main() {
             default_autostart(app.handle(), &write);
             if elevation::is_elevated() && std::env::var_os("KATSUDO_DATA_DIR").is_none() {
                 elevation::allow_forwarding();
-                reconcile_admin_autostart(app.handle());
             }
+            replace_old_admin_mode();
             listen_for_quit(app.handle().clone());
             // Started at sign-in, the window isn't made at all until it is opened; otherwise show it.
             if !std::env::args().any(|a| a == MINIMIZED_ARG) {
@@ -1885,6 +1843,10 @@ fn main() {
             if !demo {
                 hooks::start();
                 hooks::start_kps_sampler();
+                // Started as administrator, Katsudō sees it all itself.
+                if std::env::var_os("KATSUDO_DATA_DIR").is_none() && !elevation::is_elevated() {
+                    elevation::watch_counter();
+                }
                 rhythm::start(write.clone());
                 overlay::start();
                 tracker::start(write.clone(), control.clone());
