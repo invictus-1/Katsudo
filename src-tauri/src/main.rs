@@ -641,22 +641,6 @@ fn is_installed_copy() -> bool {
         && std::env::current_exe().is_ok_and(|p| !p.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target")))
 }
 
-/// From 1.6 and older: "run as administrator" started all of Katsudō that way. Put the counter in
-/// its place. Started by the old sign-in task this copy has the rights already, and nothing is
-/// asked; otherwise Windows asks, and if you say no, it's tried again at the next start.
-fn replace_old_admin_mode() {
-    let quiet = std::env::args().any(|a| a == MINIMIZED_ARG);
-    if !is_installed_copy() || !elevation::outdated() || (quiet && !elevation::is_elevated()) {
-        return;
-    }
-    // The installer has already made the ordinary "start with Windows" entry.
-    std::thread::spawn(|| {
-        if let Err(e) = elevation::set_counter(elevation::wanted()) {
-            eprintln!("katsudo: counter: {e}");
-        }
-    });
-}
-
 #[derive(Serialize)]
 struct Admin {
     /// The setting.
@@ -670,8 +654,8 @@ fn get_admin() -> Admin {
     Admin { wanted: elevation::wanted(), working: counter::linked() || elevation::is_elevated() }
 }
 
-/// Add or remove the counter for apps run as administrator (Windows asks first). Async so the UAC
-/// prompt doesn't hold the window's thread.
+/// Add or remove the counter for apps run as administrator. Setup does it, and Windows asks first.
+/// Async so waiting for that doesn't hold the window's thread.
 #[tauri::command]
 async fn set_admin(enabled: bool) -> CmdResult<()> {
     if !is_installed_copy() {
@@ -1543,7 +1527,7 @@ fn open_database(path: &std::path::Path) -> Connection {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    // First of all: these run as administrator, and do nothing but their one thing.
+    // First of all: this runs as administrator, and does nothing but its one thing.
     if let Some(code) = elevation::counter_command(&args) {
         std::process::exit(code);
     }
@@ -1827,7 +1811,9 @@ fn main() {
             if elevation::is_elevated() && std::env::var_os("KATSUDO_DATA_DIR").is_none() {
                 elevation::allow_forwarding();
             }
-            replace_old_admin_mode();
+            if is_installed_copy() && elevation::is_elevated() && elevation::outdated() {
+                std::thread::spawn(elevation::drop_old_task);
+            }
             listen_for_quit(app.handle().clone());
             // Started at sign-in, the window isn't made at all until it is opened; otherwise show it.
             if !std::env::args().any(|a| a == MINIMIZED_ARG) {

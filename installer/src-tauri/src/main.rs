@@ -7,6 +7,7 @@
 //! Uninstall: the same program with `--uninstall`, run from a temporary copy so it can remove
 //! its own folder.
 
+mod counter;
 mod webview2;
 
 use anyhow::Context;
@@ -57,6 +58,8 @@ struct Info {
     /// How things are now, so an update keeps them. A first install starts with Windows.
     autostart: bool,
     desktop: bool,
+    /// Count in apps run as administrator.
+    counter: bool,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +67,7 @@ struct Options {
     dir: String,
     autostart: bool,
     desktop: bool,
+    counter: bool,
     keep_era: bool,
     era: String,
 }
@@ -324,13 +328,14 @@ fn info(launch: tauri::State<Launch>) -> Info {
             // Up to 1.6, "run as administrator" started it from a sign-in task instead.
             || (reg::get_u32(app_key(), "RunAsAdmin").is_some_and(|v| v != 0) && reg::get(app_key(), "AdminTask").is_some()),
         desktop: installed && desktop_dir().is_some_and(|d| d.join("Katsudō.lnk").exists() || d.join("Katsudo.lnk").exists()),
+        counter: counter::wanted(),
         dir: dir.to_string_lossy().into_owned(),
         size_mb: APP_SIZE.parse::<f64>().unwrap_or(0.0) / 1e6,
     }
 }
 
 #[tauri::command]
-async fn install(app: AppHandle, opts: Options) -> Result<(), String> {
+async fn install(app: AppHandle, opts: Options) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         write_log(&format!("install {VERSION} into {:?}", opts.dir));
         do_install(&app, &opts).map_err(|e| {
@@ -343,7 +348,8 @@ async fn install(app: AppHandle, opts: Options) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
-fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<()> {
+/// Installs Katsudō. The answer is something to tell you at the end, or nothing.
+fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<String> {
     let dir = check_dir(&o.dir)?;
     emit(app, 0.04, format!("target {}", dir.display()));
     stop_app(app, &dir, 0.08);
@@ -413,8 +419,27 @@ fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<()> {
         reg::delete_value(run_key(), RUN_VALUE);
         emit(app, 0.9, "will not start with windows");
     }
+    let note = set_counter(app, o.counter);
     emit(app, 1.0, "done");
-    Ok(())
+    Ok(note.into())
+}
+
+/// Last of all, so Katsudō is installed whatever you answer Windows.
+fn set_counter(app: &AppHandle, on: bool) -> &'static str {
+    if test_mode() {
+        return "";
+    }
+    if counter::needs_change(on) {
+        emit(app, 0.94, "windows asks about the counter for administrator apps");
+    }
+    let how = counter::set(on);
+    write_log(&format!("counter {}: {how:?}", if on { "on" } else { "off" }));
+    match (how, on) {
+        (counter::Outcome::Done, _) => "",
+        (counter::Outcome::OtherAccount, true) => "Apps run as administrator aren't counted: that only works in a Windows account that is an administrator itself.",
+        (_, true) => "Apps run as administrator aren't counted: the counter couldn't be added. Settings in Katsudō can try again.",
+        (_, false) => "The counter for apps run as administrator couldn't be removed. Settings in Katsudō can try again.",
+    }
 }
 
 #[tauri::command]
@@ -441,7 +466,10 @@ fn do_uninstall(app: &AppHandle, dir: &Path, remove_data: bool) -> anyhow::Resul
     reg::delete_value(run_key(), RUN_VALUE);
     if !test_mode() {
         reg::delete_value(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", RUN_VALUE);
-        remove_counter(dir);
+        if counter::needs_change(false) {
+            emit(app, 0.4, "windows asks about removing the counter");
+            write_log(&format!("counter off: {:?}", counter::set(false)));
+        }
     }
     reg::delete_tree(uninstall_key());
     reg::delete_tree(app_key());
@@ -483,13 +511,6 @@ fn system_dir() -> PathBuf {
         return r"C:\Windows\System32".into();
     }
     String::from_utf16_lossy(&buf[..n]).into()
-}
-
-/// The counter for apps run as administrator is in Program Files, so Katsudō itself takes it away,
-/// and Windows asks. Without one, this does nothing.
-fn remove_counter(dir: &Path) {
-    let ok = std::process::Command::new(dir.join(APP_EXE)).arg("counter-off").status().is_ok_and(|s| s.success());
-    write_log(&format!("counter removed or not there: {ok}"));
 }
 
 #[tauri::command]
@@ -539,6 +560,10 @@ fn main() {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     }
     let args: Vec<String> = std::env::args().collect();
+    // First of all: one of these runs as administrator, and does nothing but its one thing.
+    if let Some(code) = counter::command(&args) {
+        std::process::exit(code);
+    }
     let arg_after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let me = std::env::current_exe().unwrap_or_default();
     let named_uninstall = me.file_name().map(|n| n.eq_ignore_ascii_case(UNINSTALL_EXE)).unwrap_or(false);

@@ -30,7 +30,7 @@ export function SettingsView({ status, appearance, onAppearance }: {
   const adminHint = adminNote
     ?? (admin.data.wanted && !admin.data.working
       ? 'On, but the counter isn\'t running, so input in apps run as administrator isn\'t counted. Turn it off and on to try again.'
-      : 'Many games, often those with anti-cheat, run as administrator and hide their keys and clicks. A small counter that runs as administrator counts them (Windows asks once). Which keys they were follows in batches, and the stream overlay can\'t show single keys there.');
+      : 'Many games, often those with anti-cheat, run as administrator and hide their keys and clicks. A small counter that runs as administrator counts them (Windows asks once, and antivirus programs may too). Which keys they were follows in batches, and the stream overlay can\'t show single keys there.');
 
   const set = (patch: Partial<Appearance>, key: 'theme' | 'ui_scale' | 'motion' | 'welcome', value: string) => {
     onAppearance({ ...appearance, ...patch });

@@ -19,6 +19,7 @@ interface Info {
   size_mb: number;
   autostart: boolean;
   desktop: boolean;
+  counter: boolean;
 }
 
 const ERA_NAME: Record<Era, string> = {
@@ -57,11 +58,12 @@ function useSmooth(target: number, minMs: number) {
 export function Setup() {
   const [info, setInfo] = useState<Info | null>(null);
   const [screen, setScreen] = useState<Screen>('intro');
-  const [opts, setOpts] = useState({ dir: '', autostart: true, desktop: false, keepEra: true, launch: true, removeData: false });
+  const [opts, setOpts] = useState({ dir: '', autostart: true, desktop: false, counter: false, keepEra: true, launch: true, removeData: false });
   const [target, setTarget] = useState(0);
   const [log, setLog] = useState<string[]>([]);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const [dirError, setDirError] = useState('');
   const shown = useSmooth(target, 3400);
 
@@ -69,7 +71,7 @@ export function Setup() {
     invoke<Info>('info').then((i) => {
       document.documentElement.setAttribute('data-theme', i.era);
       setInfo(i);
-      setOpts((o) => ({ ...o, dir: i.dir, autostart: i.autostart, desktop: i.desktop }));
+      setOpts((o) => ({ ...o, dir: i.dir, autostart: i.autostart, desktop: i.desktop, counter: i.counter }));
       requestAnimationFrame(() => getCurrentWindow().show());
     });
     const un = listen<{ pct: number; log: string }>('setup-step', (e) => {
@@ -93,10 +95,10 @@ export function Setup() {
     setLog([]);
     setTarget(0.02);
     const call = uninstalling
-      ? invoke('uninstall', { removeData: opts.removeData })
-      : invoke('install', { opts: { dir: opts.dir, autostart: opts.autostart, desktop: opts.desktop, keep_era: opts.keepEra, era } });
+      ? invoke<null>('uninstall', { removeData: opts.removeData })
+      : invoke<string>('install', { opts: { dir: opts.dir, autostart: opts.autostart, desktop: opts.desktop, counter: opts.counter, keep_era: opts.keepEra, era } });
     call.then(
-      () => { setTarget(1); setFinished(true); },
+      (n) => { setNote(n ?? ''); setTarget(1); setFinished(true); },
       (e) => { setError(String(e)); setScreen('error'); },
     );
   };
@@ -171,6 +173,9 @@ export function Setup() {
                 onChange={(v) => setOpts({ ...opts, autostart: v })} />
               <Switch defaultChecked={opts.desktop} label="Desktop shortcut" hint="A Start menu shortcut is always added."
                 onChange={(v) => setOpts({ ...opts, desktop: v })} />
+              <Switch defaultChecked={opts.counter} label="Count in apps run as administrator"
+                hint="Many games run that way and hide their keys. Adds a small counter; Windows asks once, and antivirus programs may too."
+                onChange={(v) => setOpts({ ...opts, counter: v })} />
               {!upgrading && (
                 <Switch defaultChecked={opts.keepEra} label={`Keep ${ERA_NAME[era]} as Katsudō's look`}
                   hint="Off: Katsudō opens in Night shift. Change it any time in Settings."
@@ -194,6 +199,7 @@ export function Setup() {
                 ? opts.removeData ? 'Katsudō and its data are gone.' : 'Katsudō is gone. Your data is still here if you come back.'
                 : upgrading ? `Updated to ${info.version}.` : 'Installed. It lives in your tray and in the Start menu.'}
             </p>
+            {note && <p className="meta">{note}</p>}
             {!uninstalling && (
               <div className="opts">
                 <Switch defaultChecked={opts.launch} label="Open Katsudō now" onChange={(v) => setOpts({ ...opts, launch: v })} />
