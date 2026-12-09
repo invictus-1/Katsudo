@@ -1,6 +1,6 @@
 [package]
 name = "katsudo"
-version = "1.7.2"
+version = "1.7.3"
 description = "Local-first activity and input tracker"
 edition = "2021"
 license = "GPL-3.0-only"

@@ -154,16 +154,21 @@ export function SignalArt({ keysToday, kps }: { keysToday: number; kps: number }
 export function VaporArt({ hourly }: { hourly: number[] }) {
   const peak = Math.max(1, ...hourly);
   const top = Math.max(0, ...hourly);
+  const busiest = hourly.indexOf(top);
   const d = new Date();
   const dayDone = Math.round(((d.getHours() * 60 + d.getMinutes()) / 1440) * 100);
   return (
     <div className="vp">
       <i className="vp-blob is-a" /><i className="vp-blob is-b" /><i className="vp-blob is-c" />
       <div className="vp-card">
-        <div className="vp-ring" style={{ '--p': `${dayDone}%` } as CSSProperties}>{dayDone}%</div>
-        {top > 0 && <div className="vp-pill">Busiest at {String(hourly.indexOf(top)).padStart(2, '0')}:00</div>}
-        <div className="vp-card-label">Today, hour by hour</div>
-        <div className="vp-bars">{hourly.map((v, i) => <i key={i} style={{ height: `${Math.max(4, (v / peak) * 100)}%` }} />)}</div>
+        <div className="vp-head">
+          <div>
+            <div className="vp-card-label">Today, hour by hour</div>
+            {top > 0 && <div className="vp-pill">Busiest at {String(busiest).padStart(2, '0')}:00</div>}
+          </div>
+          <div className="vp-ring" style={{ '--p': `${dayDone}%` } as CSSProperties} title={`${dayDone}% of the day has gone`}>{dayDone}%</div>
+        </div>
+        <div className="vp-bars">{hourly.map((v, i) => <i key={i} className={top > 0 && i === busiest ? 'is-top' : undefined} style={{ height: `${Math.max(4, (v / peak) * 100)}%` }} />)}</div>
       </div>
     </div>
   );
