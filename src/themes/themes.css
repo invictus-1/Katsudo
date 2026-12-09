@@ -92,6 +92,7 @@ html.no-motion .hero .sw-bar { animation: sw-bar 14s linear infinite paused !imp
   text-shadow: 4px 4px 0 var(--rose), 0 0 24px color-mix(in srgb, var(--cyan) 50%, transparent); }
 [data-theme="arcade"] .hero-eyebrow { color: var(--rose-ink); animation: blink 1.2s steps(1) infinite; }
 [data-theme="arcade"] .kt-panel, [data-theme="arcade"] .kt-stat, [data-theme="arcade"] .hero { border: 2px solid var(--line-strong); box-shadow: inset 0 0 24px color-mix(in srgb, var(--cyan) 10%, transparent); }
+[data-theme="arcade"] .hero-live-label { margin-bottom: var(--space-3); }
 [data-theme="arcade"] .hero-live-value { color: var(--amber-ink); font-family: "Press Start 2P", var(--font-mono); font-size: clamp(40px, 4.2vw, 80px); letter-spacing: 0; text-shadow: 0 0 18px color-mix(in srgb, var(--amber) 60%, transparent); }
 .hero-arcade { background: #000; }
 .ar { position: absolute; inset: 0; }
@@ -255,8 +256,9 @@ html.no-motion .hero .sw-bar { animation: sw-bar 14s linear infinite paused !imp
 [data-theme="phosphor"] .hanko { background: transparent; color: var(--amber-ink); border: 1.5px solid var(--amber); border-radius: 2px; transform: none;
   box-shadow: 0 0 8px color-mix(in srgb, var(--amber) 35%, transparent); text-shadow: 0 0 6px var(--amber); font-weight: 500; }
 [data-theme="arcade"] .hanko { background: var(--rose); color: #fff; border-radius: 0; transform: none; box-shadow: 3px 3px 0 var(--cyan); font-weight: 400; }
-[data-theme="synthwave"] .hanko { background: transparent; color: #f2edff; border: 2px solid #ff6ec7; border-radius: 6px; transform: none; font-weight: 400;
-  box-shadow: 0 0 10px #ff6ec7aa, inset 0 0 8px #ff6ec755; text-shadow: 0 0 6px #ff6ec7; }
+/* Synthwave's heavy face fills up at these small sizes, here and above the page titles. */
+[data-theme="synthwave"] .hanko { background: transparent; color: #f2edff; border: 2px solid #ff6ec7; border-radius: 6px; transform: none; font-family: "Katsudo Code", "Yu Gothic", sans-serif; font-weight: 500;
+  box-shadow: 0 0 10px #ff6ec7aa, inset 0 0 8px #ff6ec755; text-shadow: none; }
 [data-theme="beige"] .hanko { border-radius: 0; transform: none; }
 
 /* The page's kanji above its title. */
@@ -264,7 +266,7 @@ html.no-motion .hero .sw-bar { animation: sw-bar 14s linear infinite paused !imp
   letter-spacing: .34em; color: var(--amber-ink); text-shadow: none; text-transform: none; }
 [data-theme="phosphor"] .page-head h1::before { font-weight: 500; font-size: 15px; }
 [data-theme="arcade"] .page-head h1::before { font-weight: 400; font-size: 14px; color: var(--rose-ink); }
-[data-theme="synthwave"] .page-head h1::before { font-weight: 400; color: #ff6ec7; text-shadow: 0 0 8px #ff6ec7aa; }
+[data-theme="synthwave"] .page-head h1::before { font-family: "Katsudo Code", "Yu Gothic", sans-serif; font-weight: 500; color: #ff6ec7; text-shadow: 0 0 8px #ff6ec755; }
 
 /* Welcome screens */
 .wl-ph-kanji { margin-top: 18px; font: 500 clamp(56px, 7vw, 120px)/1 var(--font-kanji); font-synthesis: none; letter-spacing: .12em;

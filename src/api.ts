@@ -319,6 +319,7 @@ export const api = {
   searchDetail: (kind: string, id: number) => invoke<SearchDetail>('search_detail', { kind, id }),
   setOverlay: (config: OverlayConfig) => invoke<OverlayStatus>('set_overlay', { config }),
   setOverlayEra: (era: string) => invoke<void>('set_overlay_era', { era }),
+  setTitleBar: (color: string) => invoke<void>('set_title_bar', { color }),
   rhythmSeries: (id: number) => invoke<number[]>('get_rhythm_series', { id }),
   rhythmLive: () => invoke<RhythmLive | null>('get_rhythm_live'),
   setRhythmGame: (key: string, game: boolean) => saving('That change wasn’t saved.', invoke<void>('set_rhythm_game', { key, game })),

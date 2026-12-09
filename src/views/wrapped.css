@@ -45,6 +45,8 @@
 
 .wr-kb { margin-top: 1cqw; }
 .wr-kb .kt-kb { min-width: 0; }
+/* Sized from the keyboard alone: the app's smallest text is too wide for the keys of a small card. */
+.wr-kb .kt-kb-key { padding: .9cqw .8cqw; font-size: 2.4cqw; }
 
 .wr-hours { display: flex; align-items: flex-end; gap: 0.8cqw; height: 30cqw; margin-top: 2cqw; }
 .wr-hours span { flex: 1; background: color-mix(in srgb, var(--cyan) 55%, transparent); border-radius: 1px; }

@@ -87,7 +87,7 @@ function Cards({ y, hidden, onHide, onSave }: { y: Year; hidden: Set<string>; on
         <div className="wr-big">{h(t.active_secs)}<small>hours</small></div>
         <p className="wr-line">active at your PC in {y.year}: about {(t.active_secs / 3600 / Math.max(1, y.days_tracked)).toFixed(1)} a day.</p>
         <dl className="wr-facts">
-          {y.longest_day && <div><dt>Longest day</dt><dd>{longDay(y.longest_day.day)} · {(y.longest_day.value / 3600).toFixed(1)} h</dd></div>}
+          {y.longest_day && <div><dt>Longest day</dt><dd>{longDay(y.longest_day.day)} · {(y.longest_day.value / 3600).toFixed(1)}&nbsp;h</dd></div>}
           <div><dt>Longest streak</dt><dd>{y.streak[0]} days in a row</dd></div>
           <div><dt>Busiest month</dt><dd>{MONTHS[busiestMonth]}</dd></div>
         </dl>
@@ -98,7 +98,7 @@ function Cards({ y, hidden, onHide, onSave }: { y: Year; hidden: Set<string>; on
           <div className="wr-headline">#1 was <em>{apps[0].name}</em></div>
           <List items={y.top_apps.slice(0, 6)} hidden={hidden} onHide={onHide} />
           {y.top_new_app && !hidden.has(y.top_new_app.name) && (
-            <p className="wr-foot">{y.new_apps} apps were new this year. The biggest newcomer: <b>{y.top_new_app.name}</b>, {h(y.top_new_app.secs)} h.</p>
+            <p className="wr-foot">{y.new_apps} apps were new this year. The biggest newcomer: <b>{y.top_new_app.name}</b>, {h(y.top_new_app.secs)}&nbsp;h.</p>
           )}
         </Card>
       )}

@@ -4,6 +4,8 @@
 //! Install: unpack the embedded app into `%LOCALAPPDATA%\Katsudo`, copy this program beside it
 //! as `uninstall.exe`, add shortcuts, register in Apps & Features, and record the first-run
 //! choices (start with Windows, the era to keep) in `HKCU\Software\Katsudo` for the app.
+//! Update: `--update` does the same over an existing Katsudō, with the choices it has and without
+//! a window.
 //! Uninstall: the same program with `--uninstall`, run from a temporary copy so it can remove
 //! its own folder.
 
@@ -84,10 +86,13 @@ struct Launch {
     dir: PathBuf,
 }
 
-fn emit(app: &AppHandle, pct: f64, log: impl Into<String>) {
+/// No `app`: a quiet update, which has no window to tell.
+fn emit(app: Option<&AppHandle>, pct: f64, log: impl Into<String>) {
     let log = log.into();
     write_log(&log);
-    let _ = app.emit("setup-step", Step { pct, log });
+    if let Some(app) = app {
+        let _ = app.emit("setup-step", Step { pct, log });
+    }
 }
 
 /// Every step and error also goes to %TEMP%\katsudo-setup.log, for when something fails.
@@ -198,6 +203,26 @@ fn terminate(pid: u32) {
     }
 }
 
+/// Whether this Katsudō's window is open, rather than in the tray or minimized.
+#[cfg(windows)]
+fn has_window(pid: u32) -> bool {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
+    let mut last = HWND::default();
+    unsafe {
+        while let Ok(h) = FindWindowExW(HWND::default(), last, PCWSTR::null(), w!("Katsudō")) {
+            let mut owner = 0;
+            GetWindowThreadProcessId(h, Some(&mut owner));
+            if owner == pid && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() {
+                return true;
+            }
+            last = h;
+        }
+    }
+    false
+}
+
 /// Same name as the app's `quit_event_name`: FNV-1a of the lower-cased exe path.
 fn quit_event_name(exe: &Path) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -227,7 +252,7 @@ fn signal_quit(exe: &Path) -> bool {
 
 /// Ask a running Katsudō to save and quit (its quit event, else `--quit` through its
 /// single-instance lock); versions that ignore both are stopped after a few seconds.
-fn stop_app(app: &AppHandle, dir: &Path, pct: f64) {
+fn stop_app(app: Option<&AppHandle>, dir: &Path, pct: f64) {
     let exe = dir.join(APP_EXE);
     if running(&exe).is_empty() {
         return;
@@ -314,6 +339,10 @@ fn shortcut_paths() -> Vec<PathBuf> {
 
 #[tauri::command]
 fn info(launch: tauri::State<Launch>) -> Info {
+    look(&launch)
+}
+
+fn look(launch: &Launch) -> Info {
     let existing_dir = reg::get(uninstall_key(), "InstallLocation").map(PathBuf::from);
     let dir = if launch.mode == "uninstall" { launch.dir.clone() } else { existing_dir.unwrap_or_else(default_dir) };
     let installed = dir.join(APP_EXE).is_file();
@@ -338,7 +367,7 @@ fn info(launch: tauri::State<Launch>) -> Info {
 async fn install(app: AppHandle, opts: Options) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         write_log(&format!("install {VERSION} into {:?}", opts.dir));
-        do_install(&app, &opts).map_err(|e| {
+        do_install(Some(&app), &opts).map_err(|e| {
             let msg = format!("{e:#}");
             write_log(&format!("FAILED: {msg}"));
             msg
@@ -349,7 +378,7 @@ async fn install(app: AppHandle, opts: Options) -> Result<String, String> {
 }
 
 /// Installs Katsudō. The answer is something to tell you at the end, or nothing.
-fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<String> {
+fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     let dir = check_dir(&o.dir)?;
     emit(app, 0.04, format!("target {}", dir.display()));
     stop_app(app, &dir, 0.08);
@@ -419,13 +448,53 @@ fn do_install(app: &AppHandle, o: &Options) -> anyhow::Result<String> {
         reg::delete_value(run_key(), RUN_VALUE);
         emit(app, 0.9, "will not start with windows");
     }
-    let note = set_counter(app, o.counter);
+    // Windows would ask about the counter. A quiet update leaves it as it is.
+    let note = if app.is_some() { set_counter(app, o.counter) } else { "" };
     emit(app, 1.0, "done");
     Ok(note.into())
 }
 
+/// `--update`: the new version over the Katsudō that is here, with the choices it has. Nothing is
+/// asked or shown, and it comes back if it was running. The answer is the exit code; None if
+/// there is no Katsudō to update.
+fn quiet_update(launch: &Launch) -> Option<i32> {
+    let now = look(launch);
+    now.existing_version.as_ref()?;
+    let dir = PathBuf::from(&now.dir);
+    let exe = dir.join(APP_EXE);
+    let was = running(&exe);
+    let open = was.iter().any(|&pid| has_window(pid));
+    // An era picked when it was installed still waits for Katsudō's first start.
+    let era = reg::get(app_key(), "InitialTheme");
+    let opts = Options {
+        dir: now.dir,
+        autostart: now.autostart,
+        desktop: now.desktop,
+        counter: now.counter,
+        keep_era: era.is_some(),
+        era: era.unwrap_or_default(),
+    };
+    write_log(&format!("quiet update to {VERSION} in {:?}", opts.dir));
+    let done = do_install(None, &opts);
+    if let Err(e) = &done {
+        write_log(&format!("FAILED: {e:#}"));
+    }
+    // Also after a failure: then it is the old one.
+    if !was.is_empty() && running(&exe).is_empty() {
+        let mut app = std::process::Command::new(&exe);
+        if !open {
+            app.arg("--minimized");
+        }
+        if let Err(e) = app.current_dir(&dir).spawn() {
+            write_log(&format!("Katsudō didn't start again: {e}"));
+            return Some(1);
+        }
+    }
+    Some(done.is_err() as i32)
+}
+
 /// Last of all, so Katsudō is installed whatever you answer Windows.
-fn set_counter(app: &AppHandle, on: bool) -> &'static str {
+fn set_counter(app: Option<&AppHandle>, on: bool) -> &'static str {
     if test_mode() {
         return "";
     }
@@ -451,12 +520,12 @@ fn launch_app(app: AppHandle, dir: String) {
 #[tauri::command]
 async fn uninstall(app: AppHandle, remove_data: bool) -> Result<(), String> {
     let dir = app.state::<Launch>().dir.clone();
-    tauri::async_runtime::spawn_blocking(move || do_uninstall(&app, &dir, remove_data).map_err(|e| e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || do_uninstall(Some(&app), &dir, remove_data).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn do_uninstall(app: &AppHandle, dir: &Path, remove_data: bool) -> anyhow::Result<()> {
+fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<()> {
     stop_app(app, dir, 0.1);
     for lnk in shortcut_paths() {
         if std::fs::remove_file(&lnk).is_ok() {
@@ -521,7 +590,7 @@ fn quit(app: AppHandle) {
 // ---- start -------------------------------------------------------------------------------
 
 /// The uninstaller can't delete itself while running from the install folder, so it hands
-/// over to a copy in %TEMP%, which deletes itself shortly after it exits.
+/// over to a copy in %TEMP%.
 fn relaunch_from_temp(dir: &Path) -> bool {
     let me = match std::env::current_exe() {
         Ok(p) => p,
@@ -536,18 +605,11 @@ fn relaunch_from_temp(dir: &Path) -> bool {
     std::process::Command::new(&temp).args(args).spawn().is_ok()
 }
 
-fn schedule_self_delete() {
-    #[cfg(windows)]
+/// The copy can't be deleted while it runs, but it can get the name that Seikatsu looks for among
+/// the temporary files. Windows' own cleaning takes it too.
+fn step_aside() {
     if let Ok(me) = std::env::current_exe() {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        // raw_arg: cmd needs these quotes exactly as written, not re-escaped.
-        let system = system_dir();
-        let _ = std::process::Command::new(system.join("cmd.exe"))
-            .current_dir(&system)
-            .raw_arg(format!("/C ping 127.0.0.1 -n 3 > nul & del \"{}\"", me.display()))
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        let _ = std::fs::rename(me, std::env::temp_dir().join(format!("katsudo-uninstalled-{}.tmp", std::process::id())));
     }
 }
 
@@ -576,13 +638,20 @@ fn main() {
         return;
     }
 
-    if !webview2::ensure("Katsudō Setup", false) {
-        std::process::exit(1);
-    }
-
     // A random era every run (or --era for a specific one).
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     let era = arg_after("--era").filter(|e| ERAS.contains(&e.as_str())).unwrap_or_else(|| ERAS[(nanos as usize / 7) % ERAS.len()].to_string());
+
+    let launch = Launch { mode: if uninstalling { "uninstall" } else { "install" }, era, dir };
+    if !uninstalling && args.iter().any(|a| a == "--update") {
+        if let Some(code) = quiet_update(&launch) {
+            std::process::exit(code);
+        }
+    }
+
+    if !webview2::ensure("Katsudō Setup", false) {
+        std::process::exit(1);
+    }
 
     // Keep the setup window's browser profile out of the app's folders.
     if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
@@ -591,14 +660,14 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Launch { mode: if uninstalling { "uninstall" } else { "install" }, era, dir })
+        .manage(launch)
         .invoke_handler(tauri::generate_handler![info, install, launch_app, uninstall, quit])
         .build(tauri::generate_context!())
         .expect("error while starting Katsudō Setup")
         .run(move |_app, event| {
             if let tauri::RunEvent::Exit = event {
                 if from_temp {
-                    schedule_self_delete();
+                    step_aside();
                 }
             }
         });

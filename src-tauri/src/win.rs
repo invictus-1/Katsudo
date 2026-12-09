@@ -48,6 +48,38 @@ mod imp {
         }
         out
     }
+
+    /// Any change in Windows' settings makes the window library put its own light or dark on the
+    /// title bar, mostly without an event. `paint` runs right after. Call on the main thread.
+    pub fn keep_title_bar(hwnd: *mut std::ffi::c_void, paint: fn(*mut std::ffi::c_void)) {
+        use windows::Win32::Foundation::{LRESULT, WPARAM};
+        use windows::Win32::UI::{
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::WM_SETTINGCHANGE,
+        };
+        unsafe extern "system" fn after(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, paint: usize) -> LRESULT {
+            let done = DefSubclassProc(h, msg, w, l);
+            if msg == WM_SETTINGCHANGE {
+                let paint: fn(*mut std::ffi::c_void) = std::mem::transmute(paint);
+                paint(h.0);
+            }
+            done
+        }
+        let _ = unsafe { SetWindowSubclass(HWND(hwnd), Some(after), 1, paint as usize) };
+    }
+
+    /// Give a window's title bar a colour (0xRRGGBB), with light or dark buttons to match.
+    /// Windows 10 only knows light and dark.
+    pub fn title_bar(hwnd: *mut std::ffi::c_void, rgb: u32) {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE};
+        let [_, r, g, b] = rgb.to_be_bytes();
+        let dark = (r as u32 * 299 + g as u32 * 587 + b as u32 * 114 < 128_000) as u32;
+        let bgr = u32::from_be_bytes([0, b, g, r]);
+        for (what, value) in [(DWMWA_USE_IMMERSIVE_DARK_MODE, dark), (DWMWA_CAPTION_COLOR, bgr)] {
+            let _ = unsafe { DwmSetWindowAttribute(HWND(hwnd), what, &value as *const u32 as _, 4) };
+        }
+    }
+
     use windows::core::{HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};

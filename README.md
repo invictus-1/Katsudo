@@ -106,7 +106,7 @@ npm run setup
 
 `npm run setup` builds Katsudō and then the installer around it into `release/`. Move `dist` and `installer/dist` from an earlier build away first: it won't start while they're there.
 
-Useful switches: `KATSUDO_DATA_DIR=<folder>` runs a separate copy on its own data; `katsudo --settings` opens Settings; `katsudo selftest` checks the input counter under load; `katsudo import <manictime|whatpulse> <source> <katsudo.db>` imports from the command line.
+Useful switches: `KATSUDO_DATA_DIR=<folder>` runs a separate copy on its own data; `katsudo --settings` opens Settings; `Katsudo-Setup-<version>.exe --update` updates an installed Katsudō without a window or a question; `katsudo selftest` checks the input counter under load; `katsudo import <manictime|whatpulse> <source> <katsudo.db>` imports from the command line.
 
 ## Roadmap
 

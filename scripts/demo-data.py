@@ -188,13 +188,15 @@ while day <= TODAY:
             if app == "osu!.exe" and day >= TODAY - dt.timedelta(days=150) and b - a > 300:
                 n = b - a
                 series, kps = [], rng.uniform(5, 8)
+                level = target = kps  # some evenings go better than others
                 for i in range(n):
                     if i % 90 < 2:
                         series.append(0)
                         continue
-                    target = rng.choice((6, 9, 12, 15, 17)) if i % 40 == 0 else kps
-                    kps += (target - kps) * 0.08 + rng.gauss(0, 0.8)
-                    series.append(max(0, int(round(kps))))
+                    if i % 40 == 0:  # the next part of the song
+                        target = level + rng.choice((-3, -2, -1, 0, 2))
+                    kps += (target - kps) * 0.3 + rng.gauss(0, 0.4)
+                    series.append(max(0, min(11, int(round(kps)))))
                 best = run = streams = 0
                 for v in series + [0]:
                     if v >= 10:
@@ -203,7 +205,7 @@ while day <= TODAY:
                         streams += run >= 5
                         best = max(best, run)
                         run = 0
-                sessions.append((app_id[app], float(a), float(a + n), sum(series), max(series) + rng.randint(0, 3), best, streams,
+                sessions.append((app_id[app], float(a), float(a + n), sum(series), min(12, max(series) + rng.randint(0, 3)), best, streams,
                                  b"".join(int(v).to_bytes(2, "little") for v in series)))
             t = seg_end
     if first:

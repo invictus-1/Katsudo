@@ -100,6 +100,8 @@ export function App() {
     applyTheme(appearance.theme);
     // An overlay set to "Match app" follows the era showing here (Mixtape resolved).
     api.setOverlayEra(resolveTheme(appearance.theme)).catch(() => {});
+    // So does the window's title bar: the page's own background.
+    api.setTitleBar(getComputedStyle(document.documentElement).getPropertyValue('--surface-100').trim()).catch(() => {});
     applyScale(appearance.scale);
     applyMotion(appearance.motion);
   }, [appearance, shuffles]);

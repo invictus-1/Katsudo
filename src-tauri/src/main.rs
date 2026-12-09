@@ -26,7 +26,7 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -68,6 +68,7 @@ macro_rules! save_placement {
             let state = $app.state::<AppState>();
             if let Ok(conn) = state.0.write.lock() {
                 let _ = db::set_setting(&conn, "window", &p.text());
+                let _ = db::set_setting(&conn, "title_bar", &format!("#{:06x}", TITLE_BAR.load(Ordering::Relaxed)));
             };
         }
     }};
@@ -1339,6 +1340,19 @@ fn show_main(app: &AppHandle) {
         match tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build()) {
             Ok(w) => {
                 restore_placement(&app, &w);
+                if let Some(c) = saved_title_bar(&app) {
+                    TITLE_BAR.store(c, Ordering::Relaxed);
+                }
+                paint_title_bar(&w.as_ref().window());
+                #[cfg(windows)]
+                {
+                    let bar = w.clone();
+                    let _ = w.run_on_main_thread(move || {
+                        if let Ok(h) = bar.hwnd() {
+                            win::keep_title_bar(h.0, |h| win::title_bar(h, TITLE_BAR.load(Ordering::Relaxed)));
+                        }
+                    });
+                }
                 let _ = w.show();
                 let _ = w.set_focus();
             }
@@ -1393,6 +1407,40 @@ fn restore_placement(app: &AppHandle, w: &tauri::WebviewWindow) {
     if p.max {
         let _ = w.maximize();
     }
+}
+
+/// The main window's title bar, 0xRRGGBB: the background of the era showing. Starts as Night
+/// shift's and is saved with the window's place, so the next window opens with it.
+static TITLE_BAR: AtomicU32 = AtomicU32::new(0x15130f);
+
+fn hex_color(v: &str) -> Option<u32> {
+    let hex = v.strip_prefix('#').filter(|h| matches!(h.len(), 3 | 6) && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    // The build shortens #000000 to #000.
+    let hex: String = if hex.len() == 3 { hex.chars().flat_map(|c| [c, c]).collect() } else { hex.into() };
+    u32::from_str_radix(&hex, 16).ok()
+}
+
+fn saved_title_bar(app: &AppHandle) -> Option<u32> {
+    let state = app.state::<AppState>();
+    let conn = state.0.read.lock().ok()?;
+    hex_color(&db::get_setting(&conn, "title_bar")?)
+}
+
+fn paint_title_bar(w: &tauri::Window) {
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        win::title_bar(h.0, TITLE_BAR.load(Ordering::Relaxed));
+    }
+}
+
+/// The page says which background its era has ("#rrggbb").
+#[tauri::command]
+fn set_title_bar(app: AppHandle, color: String) -> CmdResult<()> {
+    TITLE_BAR.store(hex_color(&color).ok_or("That is not a colour.")?, Ordering::Relaxed);
+    if let Some(w) = app.get_webview_window("main") {
+        paint_title_bar(&w.as_ref().window());
+    }
+    Ok(())
 }
 
 /// Whether the main window was minimized when last seen, to notice it being restored.
@@ -1946,6 +1994,7 @@ fn main() {
             get_overlay,
             set_overlay,
             set_overlay_era,
+            set_title_bar,
             get_rhythm,
             get_rhythm_series,
             get_rhythm_live,
