@@ -1,6 +1,7 @@
 // The note above the tray, in the era Katsudō is showing: a break nudge, or a goal or limit reached.
 // It never takes focus, and closes itself if ignored.
 import { invoke } from '@tauri-apps/api/core';
+import { watchPage } from '../problems';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-mono/500.css';
@@ -85,5 +86,6 @@ async function main() {
   requestAnimationFrame(() => root.classList.add('is-in'));
 }
 
+watchPage();
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 main();

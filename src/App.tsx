@@ -21,6 +21,7 @@ import { Backups } from './views/Backups';
 import { SettingsView } from './views/Settings';
 import { Roadmap } from './views/Roadmap';
 import { Palette, type Command } from './views/Palette';
+import { CrashNotice, openAtProblems } from './views/Problems';
 import { WrappedView } from './views/Wrapped';
 import { CompareView } from './views/Compare';
 import { TagsView } from './views/Tags';
@@ -206,6 +207,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
     off.then(go, go);
     return () => { off.then((f) => f(), () => {}); };
   }, []);
+  const openProblems = () => { openAtProblems(); setViewState('settings'); };
   const status = useData(api.status, [], 5000);
   const s = status.data;
   const theme: ThemeId = resolveTheme(appearance.theme);
@@ -243,6 +245,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
     ...[...NAV, ...NAV_DATA].map((n) => ({
       id: `go-${n.id}`, label: n.label, icon: n.icon, hint: 'kbd' in n && n.kbd ? `Go to · ${n.kbd}` : 'Go to', run: () => setView(n.id),
     })),
+    { id: 'problems', icon: 'alert', label: 'Problems', hint: 'Go to · Settings', keywords: 'error crash log report help', run: openProblems },
     {
       id: 'pause', icon: s?.tracking === false ? 'play' : 'pause', run: togglePause, keywords: 'tracking stop resume',
       label: s?.tracking === false ? 'Resume tracking' : 'Pause tracking for 1 hour',
@@ -321,6 +324,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
       </main>
       <ReceiptDialog firstDay={s?.first_day ?? null} />
       <div className="notices">
+        <CrashNotice onShow={openProblems} />
         <UpdateNotice version={s?.version ?? ''} latest={s?.update ?? null} />
         <Notices />
       </div>

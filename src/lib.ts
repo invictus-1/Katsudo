@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppTotal, LaneSeg } from './api';
 import type { DataTone, TimelineSegment } from './ds/katsudo';
+import { noteRead } from './problems';
 
 export { formatClock, formatCount, formatDuration } from './ds/katsudo';
 
@@ -117,7 +118,7 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[], everyMs = 0)
     const id = ++seq.current;
     load().then(
       (d) => { if (id === seq.current) { setData(d); setError(null); } },
-      (e) => { if (id === seq.current) setError(String(e)); },
+      (e) => { noteRead(); if (id === seq.current) setError(String(e)); },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

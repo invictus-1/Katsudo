@@ -228,10 +228,7 @@ fn task_xml(sid: &str, exe: &str) -> String {
 fn schtasks(args: &[&str]) -> bool {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new(crate::system_dir().join("schtasks.exe"))
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
+    crate::quietly(|| std::process::Command::new(crate::system_dir().join("schtasks.exe")).args(args).creation_flags(CREATE_NO_WINDOW).output())
         .is_ok_and(|o| o.status.success())
 }
 

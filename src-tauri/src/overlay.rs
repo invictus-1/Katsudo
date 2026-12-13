@@ -192,6 +192,7 @@ pub fn start() {
                             state().lock().unwrap().error = None;
                         }
                         Err(e) => {
+                            crate::trouble::note(crate::problem_list::Problem::Overlay, &e);
                             state().lock().unwrap().error = Some(format!("Port {PORT} is in use by another program ({e})."));
                             std::thread::sleep(Duration::from_secs(2));
                             continue;

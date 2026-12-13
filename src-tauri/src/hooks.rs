@@ -353,7 +353,10 @@ mod imp {
                 true
             }
             Err(e) => {
-                eprintln!("katsudo: input hook unavailable: {e}");
+                // With the old one still there nothing is missed. Every key waits for this thread, so another one writes.
+                if slot.is_none() {
+                    std::thread::spawn(move || crate::trouble::note(crate::problem_list::Problem::Hook, crate::trouble::code(&e)));
+                }
                 false
             }
         }

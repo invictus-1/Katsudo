@@ -48,7 +48,7 @@ fn fetch_and_run(quiet: bool) -> bool {
         if quiet {
             run.arg("/silent");
         }
-        let _ = run.arg("/install").status();
+        let _ = crate::quietly(|| run.arg("/install").status());
     }
     let _ = std::fs::remove_dir_all(&dir);
     installed()

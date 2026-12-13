@@ -15,6 +15,7 @@
 - **One file you own:** everything is a single SQLite database in `%APPDATA%\app.katsudo.desktop\katsudo.db`. Copy it, back it up, open it in any SQLite tool, delete it.
 - **Verified backups, automatically:** a checked snapshot every day (14 daily and 8 weekly kept), plus safety snapshots before every import and restore. Restore in two clicks.
 - **Everything else that touches the internet happens only when you ask:** importing your WhatPulse account calls whatpulse.org with the API key you paste in, which is used for that import and never saved. Installing an update downloads it from GitHub, and installers are signed and checked before they run. The optional OBS overlay listens on `127.0.0.1` only, refuses requests from any other site, and is only ever sent the keys you choose to show.
+- **A list of problems that names nothing:** when something goes wrong, Katsudō writes down what, in which part of it, and when, in fixed sentences. Never the name of an app, a website, a person, a PC or a folder, never a window title, and nothing you type. It stays in `%LOCALAPPDATA%\app.katsudo.desktop\Problems`, entries go after 30 days, and Settings shows it, empties it or turns it off.
 - **Open source (GPLv3).** Read every line that touches your data.
 
 ## Several PCs, one history

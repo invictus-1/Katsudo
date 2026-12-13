@@ -8,6 +8,9 @@
 
 #[cfg(windows)]
 mod imp {
+    use crate::problem_list::Problem;
+    use crate::problems::Detail;
+    use crate::trouble::{note, quietly};
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     use windows::core::{HSTRING, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HLOCAL, LPARAM, WPARAM};
@@ -112,7 +115,7 @@ mod imp {
     /// elevated copy opens (a browser, most of all) inherits them.
     pub fn open_unelevated(target: &str) -> bool {
         let explorer = crate::win::system_dir().with_file_name("explorer.exe");
-        std::process::Command::new(explorer).arg(target).spawn().is_ok()
+        quietly(|| std::process::Command::new(explorer).arg(target).spawn()).is_ok()
     }
 
     pub fn user_sid() -> Option<String> {
@@ -138,10 +141,7 @@ mod imp {
     fn schtasks(args: &[&str]) -> bool {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new(crate::win::system_dir().join("schtasks.exe"))
-            .args(args)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
+        quietly(|| std::process::Command::new(crate::win::system_dir().join("schtasks.exe")).args(args).creation_flags(CREATE_NO_WINDOW).output())
             .is_ok_and(|o| o.status.success())
     }
 
@@ -176,7 +176,13 @@ mod imp {
     pub fn set_counter(on: bool) -> Result<(), String> {
         let setup = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("uninstall.exe");
         crate::counter::unlink();
-        let how = std::process::Command::new(setup).args(["--counter", if on { "on" } else { "off" }]).status();
+        let how = quietly(|| std::process::Command::new(setup).args(["--counter", if on { "on" } else { "off" }]).status());
+        match &how {
+            // Done, or answered with no: nothing went wrong.
+            Ok(s) if matches!(s.code(), Some(0 | 2 | 3)) => {}
+            Ok(_) => note(Problem::Counter, Detail::None),
+            Err(e) => note(Problem::Counter, e),
+        }
         match how.map(|s| s.code()) {
             Ok(Some(0)) => Ok(()),
             Ok(Some(2)) => Err("Windows didn't give its OK, so nothing changed.".into()),

@@ -176,8 +176,8 @@ pub fn show(app: &AppHandle, mut nudge: Nudge) {
             let y = (area.position.y as f64 + area.size.height as f64) / scale - h - 16.0;
             b = b.position(x, y);
         }
-        if let Err(e) = b.build() {
-            eprintln!("katsudo: nudge window: {e}");
+        if b.build().is_err() {
+            crate::trouble::no_window();
         }
     });
 }

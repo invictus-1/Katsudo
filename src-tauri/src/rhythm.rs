@@ -182,7 +182,7 @@ pub fn start(write: Arc<Mutex<Connection>>) {
                 if now.duration_since(looked) > Duration::from_secs(60) {
                     if let Some(s) = session.take() {
                         if let Err(e) = save(&write, &s) {
-                            eprintln!("katsudo: rhythm session not saved: {e}");
+                            crate::trouble::unsaved(&e);
                         }
                         *live().lock().unwrap() = None;
                     }
@@ -208,7 +208,7 @@ pub fn start(write: Arc<Mutex<Connection>>) {
                     let ended = (game != 0 && game != s.app_id) || s.away_since.is_some_and(|t| now.duration_since(t) >= away);
                     if ended {
                         if let Err(e) = save(&write, s) {
-                            eprintln!("katsudo: rhythm session not saved: {e}");
+                            crate::trouble::unsaved(&e);
                         }
                         session = None;
                         *live().lock().unwrap() = None;

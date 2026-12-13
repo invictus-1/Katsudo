@@ -95,10 +95,10 @@ export function Setup() {
     setLog([]);
     setTarget(0.02);
     const call = uninstalling
-      ? invoke<null>('uninstall', { removeData: opts.removeData })
+      ? invoke<string>('uninstall', { removeData: opts.removeData })
       : invoke<string>('install', { opts: { dir: opts.dir, autostart: opts.autostart, desktop: opts.desktop, counter: opts.counter, keep_era: opts.keepEra, era } });
     call.then(
-      (n) => { setNote(n ?? ''); setTarget(1); setFinished(true); },
+      (n) => { setNote(n); setTarget(1); setFinished(true); },
       (e) => { setError(String(e)); setScreen('error'); },
     );
   };
@@ -196,7 +196,8 @@ export function Setup() {
             <EraTitle era={era} done uninstalling={uninstalling} />
             <p className="tagline">
               {uninstalling
-                ? opts.removeData ? 'Katsudō and its data are gone.' : 'Katsudō is gone. Your data is still here if you come back.'
+                ? note ? 'Katsudō is uninstalled, but not everything could go.'
+                : opts.removeData ? 'Katsudō and its data are gone.' : 'Katsudō is gone. Your data is still here if you come back.'
                 : upgrading ? `Updated to ${info.version}.` : 'Installed. It lives in your tray and in the Start menu.'}
             </p>
             {note && <p className="meta">{note}</p>}
@@ -215,7 +216,7 @@ export function Setup() {
           <section className="card error-card">
             <h2 className="card-title">That didn't work</h2>
             <p className="tagline">{error}</p>
-            <p className="meta">Nothing you had was changed. Details are in %TEMP%\katsudo-setup.log.</p>
+            <p className="meta">{uninstalling ? 'Your data may still be there.' : 'Nothing you had was changed.'} The steps are in %TEMP%\katsudo-setup.log.</p>
             <div className="actions">
               <EraButton era={era} primary onClick={start}>Try again</EraButton>
               <EraButton era={era} onClick={() => setScreen('options')}>Options</EraButton>

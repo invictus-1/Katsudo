@@ -87,20 +87,93 @@ struct Launch {
 }
 
 /// No `app`: a quiet update, which has no window to tell.
-fn emit(app: Option<&AppHandle>, pct: f64, log: impl Into<String>) {
-    let log = log.into();
-    write_log(&log);
+/// `detail` may name a file or a folder: the window shows it, the log never gets it.
+fn emit(app: Option<&AppHandle>, pct: f64, step: &'static str, detail: impl std::fmt::Display) {
+    write_log(step, None);
     if let Some(app) = app {
-        let _ = app.emit("setup-step", Step { pct, log });
+        let _ = app.emit("setup-step", Step { pct, log: format!("{step} {detail}").trim_end().to_string() });
     }
 }
 
-/// Every step and error also goes to %TEMP%\katsudo-setup.log, for when something fails.
-fn write_log(line: &str) {
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("katsudo-setup.log")) {
-        let _ = writeln!(f, "[{}] {line}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+/// The steps of this run, and Windows' number for what failed, go to %TEMP%\katsudo-setup.log. Only words from this
+/// source: a folder's name can hold the person's. Each run begins a new file, which also takes away what 1.7.3 and
+/// older wrote. A file or link someone else put there is replaced, never written to.
+fn write_log(step: &'static str, number: Option<i32>) {
+    use std::{fs::{self, File}, io::Write, sync::{Mutex, PoisonError}};
+    static LOG: Mutex<Option<File>> = Mutex::new(None);
+    let mut log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
+    if log.is_none() {
+        let path = std::env::temp_dir().join("katsudo-setup.log");
+        let _ = fs::remove_file(&path);
+        *log = fs::OpenOptions::new().write(true).create_new(true).open(&path).ok();
+        if let Some(f) = log.as_mut() {
+            let _ = writeln!(f, "Katsudō Setup {VERSION}");
+        }
     }
+    if let Some(f) = log.as_mut() {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let _ = match number {
+            Some(n) => writeln!(f, "[{at}] {step}, Windows error {n}"),
+            None => writeln!(f, "[{at}] {step}"),
+        };
+    }
+}
+
+/// Windows' own number for what went wrong, without its text.
+fn error_number(e: &anyhow::Error) -> Option<i32> {
+    e.chain().find_map(|c| c.downcast_ref::<std::io::Error>().and_then(|e| e.raw_os_error()).or_else(|| c.downcast_ref::<windows::core::Error>().map(|e| e.code().0)))
+}
+
+/// Whether this runs with an administrator's rights. Katsudō Setup never asks for them, but someone can start it that way.
+fn admin() -> bool {
+    unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() }
+}
+
+/// Every folder from `dir` down to `file` is a real one, not a link to somewhere else.
+fn no_links(dir: &Path, file: &Path) -> bool {
+    file.ancestors().skip(1).take_while(|d| d.starts_with(dir)).all(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir()))
+}
+
+/// Removes the list of problems from Katsudō's data folder: its own three files and the folder, never whatever else
+/// is there. Run as administrator it doesn't go through a link, which anyone could have put there to lead it to a
+/// folder that isn't theirs. Without those rights a link is one the person made, to keep the folder on another drive.
+/// Says whether the list is gone.
+fn forget_problems(data: &Path, admin: bool) -> bool {
+    const FILES: [&str; 3] = ["problems.txt", "problems.tmp", "open.txt"];
+    let dir = data.join("Problems");
+    let gone = || FILES.iter().all(|f| std::fs::symlink_metadata(dir.join(f)).is_err());
+    if admin && !no_links(data, &dir.join(FILES[0])) {
+        return gone();
+    }
+    // Another program may be reading one of them, so this is tried for a moment.
+    for wait in [0, 250, 250, 500] {
+        std::thread::sleep(Duration::from_millis(wait));
+        for f in FILES {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+        if std::fs::remove_dir(&dir).is_ok() || !dir.exists() {
+            return true;
+        }
+    }
+    gone()
+}
+
+/// Runs `start`, which starts a program. If that program's file is damaged, Windows would show a box of its own and
+/// hold Setup up until someone closes it. This way the start just fails.
+fn quietly<T>(start: impl FnOnce() -> T) -> T {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetThreadErrorMode(mode: u32, before: *mut u32) -> i32;
+    }
+    const FAIL_CRITICAL_ERRORS: u32 = 0x0001;
+    const NO_OPEN_FILE_ERROR_BOX: u32 = 0x8000;
+    let mut before = 0;
+    let set = unsafe { SetThreadErrorMode(FAIL_CRITICAL_ERRORS | NO_OPEN_FILE_ERROR_BOX, &mut before) } != 0;
+    let result = start();
+    if set {
+        unsafe { SetThreadErrorMode(before, std::ptr::null_mut()) };
+    }
+    result
 }
 
 /// An install folder must be a plain absolute path on a drive (the folder picker can hand
@@ -122,6 +195,18 @@ fn default_dir() -> PathBuf {
         }
     }
     PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("Katsudo")
+}
+
+/// Where Katsudō keeps its things: the database and backups, then the window's own files and the list of problems.
+fn data_dirs() -> Vec<PathBuf> {
+    let bases = if test_mode() {
+        // Never your real data.
+        let Some(dir) = std::env::var_os("KATSUDO_SETUP_TEST_DIR").map(PathBuf::from) else { return vec![] };
+        vec![dir.join("roaming"), dir.join("local")]
+    } else {
+        ["APPDATA", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect()
+    };
+    bases.into_iter().filter(|b| b.is_absolute()).map(|b| b.join("app.katsudo.desktop")).collect()
 }
 
 // ---- registry ---------------------------------------------------------------------
@@ -257,16 +342,16 @@ fn stop_app(app: Option<&AppHandle>, dir: &Path, pct: f64) {
     if running(&exe).is_empty() {
         return;
     }
-    emit(app, pct, "asking Katsudō to save and close");
+    emit(app, pct, "asking Katsudō to save and close", "");
     if !signal_quit(&exe) {
-        let _ = std::process::Command::new(&exe).arg("--quit").spawn();
+        let _ = quietly(|| std::process::Command::new(&exe).arg("--quit").spawn());
     }
     let started = Instant::now();
     while !running(&exe).is_empty() && started.elapsed() < Duration::from_secs(6) {
         std::thread::sleep(Duration::from_millis(150));
     }
     for pid in running(&exe) {
-        emit(app, pct, "an older version did not close by itself; stopping it");
+        emit(app, pct, "an older version did not close by itself; stopping it", "");
         terminate(pid);
     }
     std::thread::sleep(Duration::from_millis(300));
@@ -366,11 +451,10 @@ fn look(launch: &Launch) -> Info {
 #[tauri::command]
 async fn install(app: AppHandle, opts: Options) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        write_log(&format!("install {VERSION} into {:?}", opts.dir));
+        write_log("install", None);
         do_install(Some(&app), &opts).map_err(|e| {
-            let msg = format!("{e:#}");
-            write_log(&format!("FAILED: {msg}"));
-            msg
+            write_log("FAILED", error_number(&e));
+            format!("{e:#}")
         })
     })
         .await
@@ -380,24 +464,24 @@ async fn install(app: AppHandle, opts: Options) -> Result<String, String> {
 /// Installs Katsudō. The answer is something to tell you at the end, or nothing.
 fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     let dir = check_dir(&o.dir)?;
-    emit(app, 0.04, format!("target {}", dir.display()));
+    emit(app, 0.04, "target", dir.display());
     stop_app(app, &dir, 0.08);
 
-    emit(app, 0.15, format!("unpacking katsudo.exe ({:.1} MB)", APP_SIZE.parse::<f64>().unwrap_or(0.0) / 1e6));
+    emit(app, 0.15, "unpacking katsudo.exe", format!("({:.1} MB)", APP_SIZE.parse::<f64>().unwrap_or(0.0) / 1e6));
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let exe = dir.join(APP_EXE);
     let bytes = miniz_oxide::inflate::decompress_to_vec(PAYLOAD).map_err(|e| anyhow::anyhow!("the installer is damaged: {e:?}"))?;
     let tmp = dir.join("katsudo.exe.new");
     std::fs::write(&tmp, &bytes).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, &exe).with_context(|| format!("replacing {} (is an old Katsudō still running?)", exe.display()))?;
-    emit(app, 0.45, "katsudo.exe written");
+    emit(app, 0.45, "katsudo.exe written", "");
 
     let me = std::env::current_exe()?;
     let uninstaller = dir.join(UNINSTALL_EXE);
     if me != uninstaller {
         std::fs::copy(&me, &uninstaller).with_context(|| format!("writing {}", uninstaller.display()))?;
     }
-    emit(app, 0.55, "uninstall.exe written");
+    emit(app, 0.55, "uninstall.exe written", "");
     let licences = dir.join("licences");
     std::fs::create_dir_all(&licences).with_context(|| format!("creating {}", licences.display()))?;
     for (name, packed) in LICENCES {
@@ -410,12 +494,12 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     }
     if let Some(programs) = programs_dir() {
         shortcut(&programs.join("Katsudō.lnk"), &exe, "Katsudō activity tracker").with_context(|| format!("adding the Start menu shortcut in {}", programs.display()))?;
-        emit(app, 0.65, "start menu shortcut added");
+        emit(app, 0.65, "start menu shortcut added", "");
     }
     if o.desktop {
         if let Some(desktop) = desktop_dir() {
             shortcut(&desktop.join("Katsudō.lnk"), &exe, "Katsudō activity tracker").with_context(|| format!("adding the desktop shortcut in {}", desktop.display()))?;
-            emit(app, 0.7, "desktop shortcut added");
+            emit(app, 0.7, "desktop shortcut added", "");
         }
     }
 
@@ -431,7 +515,7 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     reg::set_u32(uninstall_key(), "EstimatedSize", (bytes.len() as u64 / 1024 + 4096) as u32).context("registering Katsudō with Windows")?;
     reg::set_u32(uninstall_key(), "NoModify", 1).context("registering Katsudō with Windows")?;
     reg::set_u32(uninstall_key(), "NoRepair", 1).context("registering Katsudō with Windows")?;
-    emit(app, 0.8, "registered in apps & features");
+    emit(app, 0.8, "registered in apps & features", "");
 
     reg::set_str(app_key(), "InstallDir", &dir.to_string_lossy()).context("registering Katsudō with Windows")?;
     reg::set_str(app_key(), "Version", VERSION).context("registering Katsudō with Windows")?;
@@ -443,14 +527,14 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     }
     if o.autostart {
         reg::set_str(run_key(), RUN_VALUE, &format!("{} --minimized", quoted(&exe))).context("registering Katsudō with Windows")?;
-        emit(app, 0.9, "starts with windows");
+        emit(app, 0.9, "starts with windows", "");
     } else {
         reg::delete_value(run_key(), RUN_VALUE);
-        emit(app, 0.9, "will not start with windows");
+        emit(app, 0.9, "will not start with windows", "");
     }
     // Windows would ask about the counter. A quiet update leaves it as it is.
     let note = if app.is_some() { set_counter(app, o.counter) } else { "" };
-    emit(app, 1.0, "done");
+    emit(app, 1.0, "done", "");
     Ok(note.into())
 }
 
@@ -474,10 +558,10 @@ fn quiet_update(launch: &Launch) -> Option<i32> {
         keep_era: era.is_some(),
         era: era.unwrap_or_default(),
     };
-    write_log(&format!("quiet update to {VERSION} in {:?}", opts.dir));
+    write_log("quiet update", None);
     let done = do_install(None, &opts);
     if let Err(e) = &done {
-        write_log(&format!("FAILED: {e:#}"));
+        write_log("FAILED", error_number(e));
     }
     // Also after a failure: then it is the old one.
     if !was.is_empty() && running(&exe).is_empty() {
@@ -485,12 +569,18 @@ fn quiet_update(launch: &Launch) -> Option<i32> {
         if !open {
             app.arg("--minimized");
         }
-        if let Err(e) = app.current_dir(&dir).spawn() {
-            write_log(&format!("Katsudō didn't start again: {e}"));
+        if let Err(e) = quietly(|| app.current_dir(&dir).spawn()) {
+            write_log("Katsudō didn't start again", e.raw_os_error());
             return Some(1);
         }
     }
     Some(done.is_err() as i32)
+}
+
+fn log_counter(on: bool, how: counter::Outcome) {
+    use counter::Outcome::*;
+    write_log(if on { "adding the counter" } else { "removing the counter" }, None);
+    write_log(match how { Done => "done", Failed => "that failed", Refused | OtherAccount => "nothing changed" }, None);
 }
 
 /// Last of all, so Katsudō is installed whatever you answer Windows.
@@ -499,10 +589,10 @@ fn set_counter(app: Option<&AppHandle>, on: bool) -> &'static str {
         return "";
     }
     if counter::needs_change(on) {
-        emit(app, 0.94, "windows asks about the counter for administrator apps");
+        emit(app, 0.94, "windows asks about the counter for administrator apps", "");
     }
     let how = counter::set(on);
-    write_log(&format!("counter {}: {how:?}", if on { "on" } else { "off" }));
+    log_counter(on, how);
     match (how, on) {
         (counter::Outcome::Done, _) => "",
         (counter::Outcome::OtherAccount, true) => "Apps run as administrator aren't counted: that only works in a Windows account that is an administrator itself.",
@@ -513,62 +603,90 @@ fn set_counter(app: Option<&AppHandle>, on: bool) -> &'static str {
 
 #[tauri::command]
 fn launch_app(app: AppHandle, dir: String) {
-    let _ = std::process::Command::new(PathBuf::from(dir).join(APP_EXE)).spawn();
+    let _ = quietly(|| std::process::Command::new(PathBuf::from(dir).join(APP_EXE)).spawn());
     app.exit(0);
 }
 
 #[tauri::command]
-async fn uninstall(app: AppHandle, remove_data: bool) -> Result<(), String> {
+async fn uninstall(app: AppHandle, remove_data: bool) -> Result<String, String> {
     let dir = app.state::<Launch>().dir.clone();
-    tauri::async_runtime::spawn_blocking(move || do_uninstall(Some(&app), &dir, remove_data).map_err(|e| e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || {
+        write_log("uninstall", None);
+        do_uninstall(Some(&app), &dir, remove_data).map_err(|e| {
+            write_log("FAILED", error_number(&e));
+            format!("{e:#}")
+        })
+    })
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<()> {
+/// Removes Katsudō. The answer is what had to stay, to tell you at the end, or nothing.
+fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<String> {
+    let (admin, data, mut left) = (admin(), data_dirs(), String::new());
+    // Before anything is gone: as administrator nothing behind a link is deleted, and what stays would have no uninstaller.
+    if admin && dir.exists() && !no_links(dir, &dir.join(APP_EXE)) {
+        anyhow::bail!("{} is only a link to another folder, and with administrator rights nothing behind a link is deleted. Start this without those rights, or delete that folder yourself.", dir.display());
+    }
     stop_app(app, dir, 0.1);
+    // The list of problems is no history worth keeping, and nothing would empty it any more.
+    let forgotten = data.iter().all(|d| forget_problems(d, admin));
     for lnk in shortcut_paths() {
         if std::fs::remove_file(&lnk).is_ok() {
-            emit(app, 0.3, format!("removed {}", lnk.file_name().unwrap_or_default().to_string_lossy()));
+            emit(app, 0.3, "removed", lnk.file_name().unwrap_or_default().to_string_lossy());
         }
     }
     reg::delete_value(run_key(), RUN_VALUE);
     if !test_mode() {
         reg::delete_value(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", RUN_VALUE);
         if counter::needs_change(false) {
-            emit(app, 0.4, "windows asks about removing the counter");
-            write_log(&format!("counter off: {:?}", counter::set(false)));
+            emit(app, 0.4, "windows asks about removing the counter", "");
+            log_counter(false, counter::set(false));
         }
     }
     reg::delete_tree(uninstall_key());
     reg::delete_tree(app_key());
-    emit(app, 0.5, "removed from apps & features and sign-in");
+    emit(app, 0.5, "removed from apps & features and sign-in", "");
     for name in [APP_EXE, UNINSTALL_EXE] {
         let _ = std::fs::remove_file(dir.join(name));
     }
+    let licences = dir.join("licences");
     for (name, _) in LICENCES {
-        let _ = std::fs::remove_file(dir.join("licences").join(name));
+        if !admin || no_links(dir, &licences.join(name)) {
+            let _ = std::fs::remove_file(licences.join(name));
+        }
     }
-    let _ = std::fs::remove_dir(dir.join("licences"));
+    let _ = std::fs::remove_dir(&licences);
     let _ = std::fs::remove_dir(dir);
-    emit(app, 0.7, format!("removed {}", dir.display()));
-    if remove_data && test_mode() {
-        emit(app, 0.9, "test: your real data was left alone");
-    } else if remove_data {
-        for base in ["APPDATA", "LOCALAPPDATA"] {
-            if let Ok(b) = std::env::var(base) {
-                let data = PathBuf::from(b).join("app.katsudo.desktop");
-                if data.exists() {
-                    std::fs::remove_dir_all(&data)?;
-                    emit(app, 0.9, format!("deleted {}", data.display()));
+    if dir.join(APP_EXE).exists() {
+        left += &format!("Katsudō's own files couldn't all be deleted. You can delete the folder {} yourself. ", dir.display());
+    } else {
+        emit(app, 0.7, "removed", dir.display());
+    }
+    let mut linked = false;
+    if remove_data {
+        for data in data.iter().filter(|d| d.exists()) {
+            // Of a link only the link goes, so what it leads to is still there.
+            if std::fs::symlink_metadata(data).is_ok_and(|m| m.is_symlink()) {
+                linked = true;
+                left += &format!("{} was only a link to another folder. The link is gone, but what it led to is still there. ", data.display());
+            } else {
+                // Someone keeps the backups on another drive, for example.
+                for inside in std::fs::read_dir(data).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|k| k.is_symlink())) {
+                    left += &format!("{} was only a link. The link is gone, but what it led to is still there. ", inside.path().display());
                 }
             }
+            std::fs::remove_dir_all(data).with_context(|| format!("deleting {}", data.display()))?;
+            emit(app, 0.9, "deleted", data.display());
         }
     } else {
-        emit(app, 0.9, "kept your database and backups");
+        emit(app, 0.9, "kept your database and backups", "");
     }
-    emit(app, 1.0, "done");
-    Ok(())
+    if !forgotten && (linked || !remove_data) {
+        left += "The list of problems Katsudō kept (the file problems.txt) couldn't be deleted. It holds no names, only what went wrong and when.";
+    }
+    emit(app, 1.0, "done", "");
+    Ok(left.trim_end().into())
 }
 
 /// Windows' System32 folder, asked of Windows itself: a program started by bare name could be
@@ -602,7 +720,7 @@ fn relaunch_from_temp(dir: &Path) -> bool {
     }
     let mut args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--uninstall").collect();
     args.extend(["--uninstall".into(), "--from-temp".into(), "--dir".into(), dir.to_string_lossy().into_owned()]);
-    std::process::Command::new(&temp).args(args).spawn().is_ok()
+    quietly(|| std::process::Command::new(&temp).args(args).spawn()).is_ok()
 }
 
 /// The copy can't be deleted while it runs, but it can get the name that Seikatsu looks for among
@@ -671,4 +789,67 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// A link in place of Katsudō's data folder, or of the list's own, leads somewhere else.
+    #[test]
+    fn removing_the_problems_never_empties_another_folder() {
+        let root = std::env::temp_dir().join(format!("katsudo-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (data, other) = (root.join("data"), root.join("other"));
+        let link = |at: &Path, to: &Path| assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap().status.success());
+        let fill = |dir: &Path| {
+            fs::create_dir_all(dir.join("Problems")).unwrap();
+            for f in ["problems.txt", "open.txt"] {
+                fs::write(dir.join("Problems").join(f), "x").unwrap();
+            }
+        };
+        // As it is on every PC: the list goes, the settings stay.
+        fill(&data);
+        fs::write(data.join("settings"), "x").unwrap();
+        assert!(forget_problems(&data, true));
+        assert!(!data.join("Problems").exists() && data.join("settings").exists());
+        fs::remove_dir_all(&data).unwrap();
+        // The data folder is a link: an administrator's rights aren't used behind it.
+        fill(&other);
+        fs::write(other.join("Problems/theirs.txt"), "x").unwrap();
+        link(&data, &other);
+        assert!(fs::symlink_metadata(&data).unwrap().is_symlink());
+        assert!(!forget_problems(&data, true), "it says the list is still there");
+        assert!(other.join("Problems/problems.txt").exists());
+        // The person's own rights: the list goes, and nothing else.
+        assert!(forget_problems(&data, false));
+        assert!(!other.join("Problems/problems.txt").exists() && other.join("Problems/theirs.txt").exists());
+        // Not keeping the settings takes the link away, not what it leads to.
+        fs::remove_dir_all(&data).unwrap();
+        assert!(fs::symlink_metadata(&data).is_err() && other.join("Problems/theirs.txt").exists());
+        // The list's own folder is a link.
+        fill(&other);
+        fs::create_dir_all(&data).unwrap();
+        link(&data.join("Problems"), &other.join("Problems"));
+        assert!(!forget_problems(&data, true));
+        assert!(other.join("Problems/problems.txt").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_program_only_fails_to_start() {
+        let file = std::env::temp_dir().join(format!("katsudo-damaged-{}.exe", std::process::id()));
+        fs::write(&file, b"MZ, and then nothing that could run").unwrap();
+        let started = quietly(|| std::process::Command::new(&file).spawn().map(drop));
+        fs::remove_file(&file).unwrap();
+        assert!(started.is_err());
+    }
+
+    #[test]
+    fn an_error_gives_its_number_only() {
+        let e = anyhow::Error::from(std::io::Error::from_raw_os_error(5)).context("writing C:\\Users\\Someone");
+        assert_eq!(error_number(&e), Some(5));
+        assert_eq!(error_number(&anyhow::anyhow!("no number")), None);
+    }
 }

@@ -6,6 +6,9 @@
 //! passed off as the new one), then starts the installer, which upgrades in place and keeps
 //! your data.
 
+use crate::problem_list::Problem;
+use crate::problems::Detail;
+use crate::trouble::{note, quietly, unnoted, web};
 use anyhow::{anyhow, Context, Result};
 use base64::Engine;
 use serde::Serialize;
@@ -71,7 +74,7 @@ pub fn check() -> Result<Update> {
         .get(LATEST)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| anyhow!("Couldn't reach GitHub ({e})."))?
+        .map_err(|e| web(format!("Couldn't reach GitHub ({e})."), &e))?
         .into_json()?;
     let latest = r["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
     let assets = r["assets"].as_array().cloned().unwrap_or_default();
@@ -96,7 +99,7 @@ pub fn check() -> Result<Update> {
 }
 
 fn download(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
-    let res = agent.get(url).call().map_err(|e| anyhow!("Download failed ({e})."))?;
+    let res = agent.get(url).call().map_err(|e| web(format!("Download failed ({e})."), &e))?;
     let mut out = Vec::new();
     res.into_reader().take(limit + 1).read_to_end(&mut out)?;
     if out.len() as u64 > limit {
@@ -136,17 +139,23 @@ fn verify_release(data: &[u8], signature_b64: &str, latest: &str) -> Result<()> 
     }
 }
 
+/// Says in the problem log that a download was refused, so that it isn't noted as one that failed as well.
+fn refused(e: anyhow::Error) -> anyhow::Error {
+    note(Problem::UpdateRefused, Detail::None);
+    unnoted(e.to_string())
+}
+
 /// Download the newest release's installer, check its signature, and start it.
 pub fn install(tmp: &Path) -> Result<()> {
     let update = check()?;
     if !update.newer {
-        return Err(anyhow!("You already have the newest version."));
+        return Err(unnoted("You already have the newest version."));
     }
     let (exe_url, sig_url) = update.installer.clone().context("That release has no signed installer yet; get it from the release page.")?;
     let agent = agent()?;
     let sig = String::from_utf8(download(&agent, &sig_url, 64 * 1024)?)?;
     let exe = download(&agent, &exe_url, MAX_INSTALLER)?;
-    verify_release(&exe, &sig, &update.latest)?;
+    verify_release(&exe, &sig, &update.latest).map_err(refused)?;
     std::fs::create_dir_all(tmp)?;
     let path: PathBuf = tmp.join(format!("Katsudo-Setup-{}.exe", update.latest));
     std::fs::write(&path, &exe)?;
@@ -159,11 +168,11 @@ pub fn install(tmp: &Path) -> Result<()> {
         let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).context("opening the installer")?;
         let mut on_disk = Vec::new();
         held.read_to_end(&mut on_disk)?;
-        verify_release(&on_disk, &sig, &update.latest)?;
+        verify_release(&on_disk, &sig, &update.latest).map_err(refused)?;
         held
     };
     // The installer asks this copy to save and quit before it replaces it.
-    std::process::Command::new(&path).spawn().context("starting the installer")?;
+    quietly(|| std::process::Command::new(&path).spawn()).context("starting the installer")?;
     Ok(())
 }
 

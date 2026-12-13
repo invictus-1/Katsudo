@@ -34,8 +34,10 @@ import './app.css';
 import './themes/themes.css';
 import './themes/detail.css';
 import { App } from './App';
+import { watchPage } from './problems';
 import { installTooltips } from './tooltip';
 
+watchPage();
 installTooltips();
 
 // Windows' web menu and the browser's own shortcuts (reload, print, find) have no place in the app.

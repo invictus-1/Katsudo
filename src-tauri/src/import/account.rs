@@ -12,6 +12,7 @@
 
 use super::{fmt_count, fmt_short, stat, Ctx, Stat};
 use crate::db::{self, THIS_PC};
+use crate::trouble::{no_import_dates, no_import_web, unnoted};
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use rusqlite::{params, Connection};
@@ -110,8 +111,6 @@ struct Pagination {
     #[serde(default)]
     per_page: Option<i64>,
     #[serde(default)]
-    total: Option<i64>,
-    #[serde(default)]
     last_page: Option<i64>,
 }
 
@@ -190,14 +189,19 @@ impl Api {
                     }
                     std::thread::sleep(Duration::from_secs(wait as u64));
                 }
-                Err(ureq::Error::Status(401, _)) => return Err(anyhow!("WhatPulse did not accept that API key. Create one at whatpulse.org/go/settings-api-keys and paste it in full.")),
-                Err(ureq::Error::Status(403, _)) => return Err(anyhow!("WhatPulse refused access. The key may lack permission for this account.")),
-                Err(ureq::Error::Status(404, _)) => return Err(anyhow!("WhatPulse has no user by that name. Use your WhatPulse username or user id.")),
-                Err(ureq::Error::Status(code, r)) => {
+                Err(ureq::Error::Status(401, _)) => return Err(unnoted("WhatPulse did not accept that API key. Create one at whatpulse.org/go/settings-api-keys and paste it in full.")),
+                Err(ureq::Error::Status(403, _)) => return Err(unnoted("WhatPulse refused access. The key may lack permission for this account.")),
+                Err(ureq::Error::Status(404, _)) => return Err(unnoted("WhatPulse has no user by that name. Use your WhatPulse username or user id.")),
+                Err(e @ ureq::Error::Status(..)) => {
+                    no_import_web(&e);
+                    let ureq::Error::Status(code, r) = e else { unreachable!() };
                     let body = r.into_string().unwrap_or_default();
-                    return Err(anyhow!("WhatPulse answered {code}: {}", body.chars().take(200).collect::<String>()));
+                    return Err(unnoted(format!("WhatPulse answered {code}: {}", body.chars().take(200).collect::<String>())));
                 }
-                Err(e) => return Err(anyhow!("Could not reach WhatPulse: {e}")),
+                Err(e) => {
+                    no_import_web(&e);
+                    return Err(unnoted(format!("Could not reach WhatPulse: {e}")));
+                }
             }
         }
         Err(anyhow!("WhatPulse kept rate-limiting the import. Try again in an hour."))
@@ -237,26 +241,6 @@ fn fetch_computers(api: &Api, user: &str) -> Result<Vec<Computer>> {
     let mut out: Vec<Computer> = by_id.into_values().collect();
     out.sort_by(|a, b| b.last_pulse_date.cmp(&a.last_pulse_date));
     Ok(out)
-}
-
-/// What the account import received versus what WhatPulse reports, per computer and year, in
-/// %TEMP%\katsudo-import.log. Never contains the API key.
-struct ImportLog {
-    lines: Vec<String>,
-}
-
-impl ImportLog {
-    fn new(user: &str) -> Self {
-        ImportLog { lines: vec![format!("Katsudō {} · WhatPulse account import for {} at {}", env!("CARGO_PKG_VERSION"), user.trim(), Local::now().format("%Y-%m-%d %H:%M"))] }
-    }
-    fn line(&mut self, l: String) {
-        self.lines.push(l);
-    }
-    fn save(&self) {
-        let _ = std::fs::write(std::env::temp_dir().join("katsudo-import.log"), self.lines.join("
-") + "
-");
-    }
 }
 
 // ---- scan -------------------------------------------------------------------------------
@@ -473,37 +457,6 @@ fn spread(into: &mut HashMap<(String, i64), Amounts>, from: i64, to: i64, amount
 
 const PER_PAGE: i64 = 100;
 
-/// What one window of pulse pages held.
-#[derive(Default)]
-struct Window {
-    /// How many pulses WhatPulse says the window has.
-    listed: i64,
-    pages: usize,
-    new: usize,
-    /// Pulses dated well outside the window: the date filter was ignored.
-    outside: usize,
-    /// Pulses that say they came from another computer: the computer filter was ignored.
-    other_pc: usize,
-    /// A page came back the same as the one before: the page number was ignored.
-    repeated: bool,
-}
-
-impl Window {
-    fn describe(&self) -> String {
-        let mut s = format!("listed {}, {} new in {} pages", self.listed, self.new, self.pages);
-        if self.outside > 0 {
-            s += &format!(", {} outside the dates", self.outside);
-        }
-        if self.other_pc > 0 {
-            s += &format!(", {} from other computers (skipped)", self.other_pc);
-        }
-        if self.repeated {
-            s += ", pages repeated";
-        }
-        s
-    }
-}
-
 /// One computer's pulses. Every page is requested with all of its filters spelled out (the
 /// API's own "next" links may drop them), and pulses from another computer are skipped, so an
 /// ignored filter can't mix computers up or end the list early.
@@ -516,12 +469,13 @@ struct Fetch<'a> {
     expected: u64,
     seen: HashSet<String>,
     dated: Vec<(i64, Pulse)>,
-    unparsed: Vec<String>,
+    unreadable: usize,
 }
 
 impl Fetch<'_> {
-    fn window(&mut self, range: Option<(chrono::NaiveDate, chrono::NaiveDate)>) -> Result<Window> {
-        let mut w = Window::default();
+    /// Reads one window of pulse pages. Returns how many were dated well outside it: the date filter was ignored.
+    fn window(&mut self, range: Option<(chrono::NaiveDate, chrono::NaiveDate)>) -> Result<usize> {
+        let mut outside = 0;
         // A day of slack either side: WhatPulse may filter in UTC while dates come back local.
         let bounds = range.map(|(from, to)| {
             let lo = from.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp() - 86_400;
@@ -535,38 +489,32 @@ impl Fetch<'_> {
                 url += &format!("&date_from={from}&date_to={to}");
             }
             let body: PulsePage = self.api.get(&url, Some(self.ctx))?;
-            let pagination = body.pagination.unwrap_or(Pagination { per_page: None, total: None, last_page: None });
-            if page == 1 {
-                w.listed = pagination.total.unwrap_or(body.pulses.len() as i64);
-            }
-            w.pages += 1;
+            let pagination = body.pagination.unwrap_or(Pagination { per_page: None, last_page: None });
             let count = body.pulses.len() as i64;
             let first = body.pulses.first().map(pulse_key);
             if count > 0 && first == previous_first {
-                w.repeated = true;
+                // The page number was ignored.
                 break;
             }
             previous_first = first;
             for p in body.pulses {
                 if p.computer().is_some_and(|c| c != self.computer) {
-                    w.other_pc += 1;
                     continue;
                 }
                 if !self.seen.insert(pulse_key(&p)) {
                     continue;
                 }
-                w.new += 1;
                 match parse_date(&p.date) {
                     Some(t) => {
                         if bounds.is_some_and(|(lo, hi)| t < lo || t > hi) {
-                            w.outside += 1;
+                            outside += 1;
                         }
                         self.dated.push((t, p));
                     }
-                    None => self.unparsed.push(p.date.to_string()),
+                    None => self.unreadable += 1,
                 }
             }
-            let got = (self.dated.len() + self.unparsed.len()) as u64;
+            let got = (self.dated.len() + self.unreadable) as u64;
             self.ctx.report(&self.phase, got, self.expected.max(got))?;
             let done = match pagination.last_page {
                 Some(last) => page >= last,
@@ -576,7 +524,7 @@ impl Fetch<'_> {
                 break;
             }
         }
-        Ok(w)
+        Ok(outside)
     }
 }
 
@@ -590,7 +538,7 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
     let api = Api::new(token)?;
     let chosen: Vec<&Choice> = choices.iter().filter(|c| c.role != "skip").collect();
     if chosen.is_empty() {
-        return Err(anyhow!("Pick at least one computer to import."));
+        return Err(unnoted("Pick at least one computer to import."));
     }
 
     // What WhatPulse says each computer has, to check the import against.
@@ -600,8 +548,6 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
     let first_pulse = api.get::<UserEnvelope>(&user_url(user), None).ok().and_then(|u| u.user.first_pulse_date);
     let this_year = Local::now().year();
     let first_year = first_pulse.as_deref().and_then(|d| d.get(..4)?.parse::<i32>().ok()).unwrap_or(2003).min(2003);
-    let mut log = ImportLog::new(user);
-    log.line(format!("Account first pulse: {}; reading {first_year} to {this_year}", first_pulse.as_deref().unwrap_or("not given")));
 
     let mut fetched: Vec<Vec<(i64, Pulse)>> = Vec::new();
     for (i, choice) in chosen.iter().enumerate() {
@@ -615,7 +561,7 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
             expected,
             seen: HashSet::new(),
             dated: Vec::new(),
-            unparsed: Vec::new(),
+            unreadable: 0,
         };
         ctx.report(&f.phase, 0, expected)?;
         // Year by year with explicit dates: without them the endpoint can answer with only a
@@ -624,37 +570,22 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
         for year in first_year..=this_year {
             let from = chrono::NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
             let to = if year == this_year { Local::now().date_naive() + chrono::Duration::days(1) } else { chrono::NaiveDate::from_ymd_opt(year, 12, 31).unwrap() };
-            let w = f.window(Some((from, to)))?;
-            if w.listed > 0 || w.new > 0 {
-                log.line(format!("  {} {year}: {}", choice.name, w.describe()));
-            }
-            if w.outside > 0 {
+            if f.window(Some((from, to)))? > 0 {
                 // The date filter was ignored, so that one window already read the whole list.
-                log.line(format!("  {}: WhatPulse ignored the dates; read the full list instead", choice.name));
                 swept = true;
                 break;
             }
         }
         if !swept && (f.dated.len() as u64) < expected {
-            let w = f.window(None)?;
-            log.line(format!("  {} without dates: {}", choice.name, w.describe()));
+            f.window(None)?;
         }
         let mut dated = std::mem::take(&mut f.dated);
         dated.sort_by_key(|(t, _)| *t);
-        let reported_keys = reported.get(&choice.computer_id).and_then(|c| c.totals.keys).unwrap_or(0);
-        let received_keys: i64 = dated.iter().map(|(_, p)| p.keys.unwrap_or(0)).sum();
-        log.line(format!(
-            "{}: WhatPulse reports {} pulses and {} keys; received {} pulses ({} keys){}",
-            choice.name,
-            expected,
-            reported_keys,
-            dated.len(),
-            received_keys,
-            if f.unparsed.is_empty() { String::new() } else { format!("; {} with unreadable dates, e.g. {:?}", f.unparsed.len(), &f.unparsed[..f.unparsed.len().min(5)]) }
-        ));
+        if f.unreadable > 0 {
+            no_import_dates();
+        }
         fetched.push(dated);
     }
-    log.save();
 
     ctx.report("Writing your WhatPulse history", 0, 1)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

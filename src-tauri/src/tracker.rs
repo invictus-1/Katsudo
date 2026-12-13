@@ -197,6 +197,8 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
     };
     let mut last_tick = db::now_secs();
     let mut last_flush = last_tick;
+    // Since when saving has failed, if it does.
+    let mut failing = None;
     // Calls and videos: last checked, the answer, and the last moment one kept you present.
     let (mut presence_checked, mut presence, mut present_until) = (0i64, false, 0i64);
 
@@ -363,8 +365,15 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                         hooks::UNFLUSHED_KEYS.fetch_sub(k as i64, Ordering::SeqCst);
                         hooks::UNFLUSHED_CLICKS.fetch_sub(c as i64, Ordering::SeqCst);
                         st.pending = Pending::default();
+                        failing = None;
                     }
-                    Err(e) => eprintln!("katsudo: flush deferred: {e}"),
+                    // Kept, and tried again. An import holds the database for a while, which is no problem.
+                    Err(e) => {
+                        let since = *failing.get_or_insert(now);
+                        if quitting || now - since >= 300 {
+                            crate::trouble::unsaved(&e);
+                        }
+                    }
                 }
                 hooks::FLUSH_SEQ.fetch_add(1, Ordering::SeqCst);
             }

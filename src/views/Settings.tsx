@@ -6,6 +6,7 @@ import { Button, Panel, Segmented, Switch } from '../ds/katsudo';
 import { bytesText, useData } from '../lib';
 import { THEMES, resolveTheme } from '../themes/themes';
 import { GoalsPanel } from './Goals';
+import { ProblemsPanel } from './Problems';
 import { UpdatesPanel } from './Updates';
 
 const SCALES = [90, 100, 115, 130, 150, 175];
@@ -188,6 +189,7 @@ export function SettingsView({ status, appearance, onAppearance }: {
         </div>
       </Panel>
       <UpdatesPanel version={status?.version ?? ''} found={status?.update ?? null} auto={data.update_auto} />
+      <ProblemsPanel />
       <Panel title="Licence">
         <p className="text-small faint">
           © 2026 invictus-1. Katsudō is free software under the GPLv3 with additional terms, and comes without any warranty. The full

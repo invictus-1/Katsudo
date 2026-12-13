@@ -29,6 +29,8 @@ mod imp {
             WM_ENDSESSION => {
                 // wparam is 0 when the shutdown was called off after all.
                 if wparam.0 != 0 {
+                    // First: Windows may end Katsudō any moment now, and that is no crash.
+                    crate::problems::finish();
                     if let Some(control) = CONTROL.get() {
                         control.quit.store(true, Ordering::SeqCst);
                         // Windows allows about five seconds; the write takes milliseconds.
@@ -52,10 +54,12 @@ mod imp {
             let hinst: HINSTANCE = GetModuleHandleW(None).map(|m| m.into()).unwrap_or_default();
             let class = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hinst, lpszClassName: w!("KatsudoSession"), ..Default::default() };
             if RegisterClassW(&class) == 0 {
+                crate::trouble::note(crate::problem_list::Problem::SignOut, &std::io::Error::last_os_error());
                 return;
             }
             // A real top-level window, never shown: message-only windows aren't told.
-            if CreateWindowExW(WINDOW_EX_STYLE(0), w!("KatsudoSession"), w!("Katsudo session"), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, hinst, None).is_err() {
+            if let Err(e) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("KatsudoSession"), w!("Katsudo session"), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, hinst, None) {
+                crate::trouble::note(crate::problem_list::Problem::SignOut, crate::trouble::code(&e));
                 return;
             }
             let mut msg = MSG::default();

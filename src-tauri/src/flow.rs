@@ -279,7 +279,7 @@ pub fn refresh_soon(db_path: std::path::PathBuf, write: Arc<Mutex<Connection>>, 
     }
     let _ = std::thread::Builder::new().name("katsudo-flow".into()).spawn(move || {
         if let Err(e) = refresh(&db_path, &write) {
-            eprintln!("katsudo: flow rollup: {e}");
+            crate::trouble::failed_db(crate::problem_list::Problem::Lists, &e);
         }
         REFRESHING.store(false, Ordering::SeqCst);
     });

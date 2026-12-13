@@ -4,6 +4,8 @@
 //! keep running), then reopened read-only and checked with `PRAGMA quick_check`. The log
 //! lives in `backups/index.json`, outside the database, so a restore can't rewrite it.
 
+use crate::problem_list::Problem;
+use crate::trouble;
 use anyhow::{anyhow, Result};
 use chrono::{Datelike, Local, TimeZone};
 use rusqlite::{Connection, OpenFlags, MAIN_DB};
@@ -118,7 +120,7 @@ pub fn export_to(db_path: &Path, dest: &Path) -> Result<()> {
 /// Snapshot the database at `db_path`. `kind` is "nightly", "manual", "pre-import", "pre-restore"
 /// or "pre-sync".
 pub fn run(db_path: &Path, data_dir: &Path, kind: &str) -> Result<BackupInfo> {
-    run_keeping(db_path, data_dir, kind, None)
+    run_keeping(db_path, data_dir, kind, None).inspect_err(|e| trouble::failed_db(Problem::Backup, e))
 }
 
 /// As `run`, but the snapshot named `protect` survives the pruning that follows.
@@ -144,7 +146,10 @@ fn run_keeping(db_path: &Path, data_dir: &Path, kind: &str, protect: Option<&str
 
     let (verified, note) = match verify(&path) {
         Ok(()) => (true, None),
-        Err(e) => (false, Some(e.to_string())),
+        Err(e) => {
+            trouble::failed(Problem::BackupCheck, &e);
+            (false, Some(e.to_string()))
+        }
     };
     let info = BackupInfo {
         file,
@@ -243,7 +248,7 @@ pub fn start_scheduler(db_path: PathBuf, data_dir: PathBuf, read: Arc<Mutex<Conn
             {
                 let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
                 if let Err(e) = recover(&data_dir) {
-                    eprintln!("katsudo: backup list: {e}");
+                    trouble::failed(Problem::BackupList, &e);
                 }
             }
             let enabled = read.lock().map(|c| crate::db::get_bool(&c, "nightly_backup", true)).unwrap_or(true);
@@ -254,9 +259,7 @@ pub fn start_scheduler(db_path: PathBuf, data_dir: PathBuf, read: Arc<Mutex<Conn
                 .max()
                 .unwrap_or(0);
             if enabled && crate::db::now_secs() - last > 23 * 3600 {
-                if let Err(e) = run(&db_path, &data_dir, "nightly") {
-                    eprintln!("katsudo: nightly backup failed: {e}");
-                }
+                let _ = run(&db_path, &data_dir, "nightly"); // a failure is noted there
                 std::thread::sleep(Duration::from_secs(600));
             }
         })

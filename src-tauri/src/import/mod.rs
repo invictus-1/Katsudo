@@ -6,8 +6,12 @@
 //! - replaces an earlier import from the same tool rather than adding to it.
 
 pub mod katsudo;
+// The problem log names the source file something failed in, so these files don't name what was imported.
+#[path = "timeline.rs"]
 pub mod manictime;
+#[path = "counts.rs"]
 pub mod whatpulse;
+#[path = "account.rs"]
 pub mod whatpulse_api;
 
 use anyhow::{anyhow, Result};
@@ -54,7 +58,7 @@ pub struct Ctx<'a> {
 impl Ctx<'_> {
     pub fn report(&self, phase: &str, done: u64, total: u64) -> Result<()> {
         if self.cancel.load(Ordering::Relaxed) {
-            return Err(anyhow!("Import cancelled. Nothing was imported."));
+            return Err(crate::trouble::unnoted("Import cancelled. Nothing was imported."));
         }
         (self.progress)(Progress { kind: self.kind.into(), phase: phase.into(), done, total });
         Ok(())

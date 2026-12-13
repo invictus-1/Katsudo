@@ -13,15 +13,20 @@ mod import;
 mod keys;
 mod queries;
 mod overlay;
+mod problem_list;
+mod problems;
 mod rhythm;
 mod search;
 mod session;
 mod tags;
 mod wrapped;
 mod tracker;
+mod trouble;
 mod updates;
 mod win;
 
+use problem_list::Problem;
+use problems::Detail;
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -32,6 +37,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use trouble::note;
 
 /// Passed by the autostart entry: start in the tray without showing the window.
 const MINIMIZED_ARG: &str = "--minimized";
@@ -219,7 +225,7 @@ fn get_tags(state: State<AppState>) -> CmdResult<tags::Setup> {
 fn save_tags(state: State<AppState>, tags: Vec<tags::Tag>, rules: Vec<tags::Rule>) -> CmdResult<tags::Setup> {
     {
         let conn = state.0.write.lock().map_err(err)?;
-        tags::save(&conn, &tags, &rules).map_err(err)?;
+        tags::save(&conn, &tags, &rules).inspect_err(|e| trouble::failed_db(Problem::Save, e)).map_err(err)?;
     }
     tags::refresh_soon(state.0.db_path.clone(), state.0.write.clone());
     let conn = state.0.read.lock().map_err(err)?;
@@ -620,7 +626,7 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
         _ => return Err(format!("unknown setting {key}")),
     }
     let conn = state.0.write.lock().map_err(err)?;
-    db::set_setting(&conn, &key, &value).map_err(err)
+    db::set_setting(&conn, &key, &value).inspect_err(|e| trouble::failed_db(Problem::Save, e)).map_err(err)
 }
 
 #[tauri::command]
@@ -631,7 +637,7 @@ fn get_autostart(app: AppHandle) -> CmdResult<bool> {
 #[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<()> {
     let l = app.autolaunch();
-    if enabled { l.enable() } else { l.disable() }.map_err(err)
+    if enabled { l.enable() } else { l.disable() }.inspect_err(|_| note(Problem::Autostart, Detail::None)).map_err(err)
 }
 
 /// A copy run from the source tree (target\) or as a test, portable or demo copy, which
@@ -729,8 +735,8 @@ fn default_autostart(app: &AppHandle, write: &Mutex<Connection>) {
         return;
     }
     if installed {
-        if let Err(e) = app.autolaunch().enable() {
-            eprintln!("katsudo: could not enable autostart: {e}");
+        if app.autolaunch().enable().is_err() {
+            note(Problem::Autostart, Detail::None);
         }
     }
     let _ = db::set_setting(&conn, "autostart_initialized", "true");
@@ -825,7 +831,7 @@ fn run_import_job(
         let _ = app.emit("import-progress", p);
     };
     let ctx = import::Ctx { kind, cancel: &s.import_cancel, progress: &emit };
-    let result = job(&ctx);
+    let result = job(&ctx).inspect_err(|e| trouble::failed(Problem::Import, e));
     cleanup();
     let outcome = ImportOutcome {
         kind: kind.into(),
@@ -886,14 +892,14 @@ fn get_key_layout() -> KeyLayout {
 /// Ask GitHub which release is newest: "Check for updates" in Settings.
 #[tauri::command]
 async fn check_update() -> CmdResult<updates::Update> {
-    tauri::async_runtime::spawn_blocking(updates::check).await.map_err(err)?.map_err(err)
+    tauri::async_runtime::spawn_blocking(updates::check).await.map_err(err)?.inspect_err(|e| trouble::failed(Problem::UpdateCheck, e)).map_err(err)
 }
 
 /// Download the newest installer, check its signature, start it.
 #[tauri::command]
 async fn install_update(state: State<'_, AppState>) -> CmdResult<()> {
     let tmp = state.0.data_dir.join("tmp");
-    tauri::async_runtime::spawn_blocking(move || updates::install(&tmp)).await.map_err(err)?.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || updates::install(&tmp)).await.map_err(err)?.inspect_err(|e| trouble::failed(Problem::UpdateInstall, e)).map_err(err)
 }
 
 /// Whether Katsudō looks for a new version by itself. On unless turned off; an answer given
@@ -916,6 +922,7 @@ fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection
             }
         }
         std::thread::sleep(std::time::Duration::from_secs(60));
+        let mut again = trouble::Twice::default();
         loop {
             let (on, last) = {
                 let c = read.lock().unwrap();
@@ -923,7 +930,11 @@ fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection
             };
             if on && updates::due(last, db::now_secs()) {
                 // Offline or GitHub unreachable: look again next time round, not tomorrow.
-                if let Ok(update) = updates::check() {
+                let found = updates::check();
+                if again.failed(found.is_err()) {
+                    let _ = found.as_ref().inspect_err(|e| trouble::failed(Problem::UpdateCheck, e));
+                }
+                if let Ok(update) = found {
                     if let Ok(c) = write.lock() {
                         let _ = db::set_setting(&c, "update_last", &db::now_secs().to_string());
                         let _ = db::set_setting(&c, "update_found", if update.newer { &update.latest } else { "" });
@@ -1100,13 +1111,14 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
 #[tauri::command]
 async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Vec<String>> {
     let s = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || sync_folder(&app, &s)).await.map_err(err)?.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || sync_folder(&app, &s)).await.map_err(err)?.inspect_err(|e| trouble::failed(Problem::Sync, e)).map_err(err)
 }
 
 /// With a sync folder set, sync a couple of minutes after starting and then every six hours.
 fn start_sync(app: AppHandle) {
     let _ = std::thread::Builder::new().name("katsudo-sync".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(120));
+        let mut again = trouble::Twice::default();
         loop {
             let s = app.state::<AppState>().0.clone();
             let (set, last) = {
@@ -1115,8 +1127,9 @@ fn start_sync(app: AppHandle) {
                  db::get_setting(&conn, "sync_last").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
             };
             if set && db::now_secs() - last >= 6 * 3600 {
-                if let Err(e) = sync_folder(&app, &s) {
-                    eprintln!("katsudo: sync: {e}");
+                let done = sync_folder(&app, &s);
+                if again.failed(done.is_err()) {
+                    let _ = done.inspect_err(|e| trouble::failed(Problem::Sync, e));
                 }
             }
             std::thread::sleep(std::time::Duration::from_secs(600));
@@ -1230,7 +1243,7 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<(
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut conn = s.write.lock().map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        let done = backup::restore(&mut conn, &s.db_path, &s.data_dir, &file);
+        let done = backup::restore(&mut conn, &s.db_path, &s.data_dir, &file).inspect_err(|e| trouble::failed(Problem::Restore, e));
         // Whatever happened, the tracker must not trust the ids it remembers.
         s.control.restored.fetch_add(1, Ordering::SeqCst);
         // The snapshot has its own settings: track by those from here on.
@@ -1356,7 +1369,7 @@ fn show_main(app: &AppHandle) {
                 let _ = w.show();
                 let _ = w.set_focus();
             }
-            Err(e) => eprintln!("katsudo: main window: {e}"),
+            Err(_) => trouble::no_window(),
         }
     });
 }
@@ -1563,6 +1576,9 @@ fn open_database(path: &std::path::Path) -> Connection {
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
             Err(e) => {
+                trouble::failed_db(Problem::Open, &e);
+                // Said here, and ended on purpose: not a crash to be told about next time.
+                problems::finish();
                 win::alert(&format!(
                     "Katsudō couldn't open its database, so it can't start.\n\n{e}\n\nYour history is in {}, with snapshots in the backups folder beside it. If another program is holding the file, restarting your PC lets go of it.",
                     path.display()
@@ -1843,6 +1859,10 @@ fn main() {
                 Some(dir) => PathBuf::from(dir),
                 None => app.path().app_data_dir()?,
             };
+            trouble::start(app);
+            if std::env::var_os("KATSUDO_DATA_DIR").is_none() {
+                trouble::forget_old_log();
+            }
             std::fs::create_dir_all(&data_dir)?;
             import::cleanup_tmp(&data_dir.join("tmp"));
             let db_path = data_dir.join("katsudo.db");
@@ -2018,15 +2038,21 @@ fn main() {
             wp_account_import,
             list_backups,
             backup_now,
-            restore_backup
+            restore_backup,
+            trouble::problem_log,
+            trouble::clear_problems,
+            trouble::record_problems,
+            trouble::ended_badly,
+            trouble::page_problem,
+            trouble::read_problem
         ])
         .build(tauri::generate_context!())
         .expect("error while building Katsudō")
-        .run(|_app, event| {
+        .run(|_app, event| match event {
             // With the window unloaded there may be no window at all: keep running in the tray.
             // Quit (app.exit) passes a code and still exits.
-            if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event {
-                api.prevent_exit();
-            }
+            tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+            tauri::RunEvent::Exit => problems::finish(),
+            _ => {}
         });
 }
