@@ -501,7 +501,7 @@ fn get_status(app: AppHandle, state: State<AppState>) -> CmdResult<Status> {
         db_path: s.db_path.to_string_lossy().into_owned(),
         first_day: queries::first_day(&conn),
         undated: queries::undated(&conn),
-        last_backup: backup::list(&s.data_dir).into_iter().next(),
+        last_backup: backup::list(&s.data_dir).into_iter().find(|b| !b.kind.starts_with("synced")),
         sources,
         version: app.package_info().version.to_string(),
         booted_at: win::booted_at(),
@@ -1062,7 +1062,7 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
     }
     let safe: String = own.1.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let mine = dir.join(format!("katsudo-{safe}-{}.db", &own.0[..own.0.len().min(8)]));
-    backup::export_to(&s.db_path, &mine)?;
+    backup::export_synced(&s.db_path, &mine, &s.data_dir)?;
     let mut brought = Vec::new();
     for entry in std::fs::read_dir(&dir)?.flatten() {
         let path = entry.path();
@@ -1248,6 +1248,7 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<O
         // Whatever happened, the tracker must not trust the ids it remembers.
         s.control.restored.fetch_add(1, Ordering::SeqCst);
         // The snapshot has its own settings: track by those from here on.
+        rhythm::load_marks(&conn);
         let fresh = tracker::Control::from_settings(&conn);
         s.control.idle_threshold_secs.store(fresh.idle_threshold_secs.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.track_titles.store(fresh.track_titles.load(Ordering::Relaxed), Ordering::Relaxed);

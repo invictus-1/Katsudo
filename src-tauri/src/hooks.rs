@@ -47,6 +47,17 @@ pub struct AppCounts {
 }
 
 impl Counts {
+    /// Every app id becomes what `to` makes of it.
+    pub fn rename_apps(&mut self, to: impl Fn(i64) -> i64) {
+        let (per_app, per_app_key) = (std::mem::take(&mut self.per_app), std::mem::take(&mut self.per_app_key));
+        for (app, c) in per_app {
+            self.merge(Counts { per_app: HashMap::from([(to(app), c)]), ..Default::default() });
+        }
+        for ((app, key), n) in per_app_key {
+            *self.per_app_key.entry((to(app), key)).or_default() += n;
+        }
+    }
+
     pub fn merge(&mut self, other: Counts) {
         for (app, c) in other.per_app {
             let e = self.per_app.entry(app).or_default();
@@ -187,7 +198,7 @@ pub fn take() -> Counts {
     std::mem::take(&mut *counts().lock().unwrap())
 }
 
-/// Which app id each exe has, as the tracker finds out. Emptied when a backup is restored.
+/// Which app id each exe has, as the tracker finds out. Changed along when a backup is restored.
 pub static APP_IDS: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
 
 /// Add what the counter saw in administrators' windows (counter.rs). Presses per key come later
@@ -268,8 +279,8 @@ mod imp {
     }
 
     fn with_app(f: impl FnOnce(&mut AppCounts)) {
-        let app = CURRENT_APP.load(Ordering::Relaxed);
         if let Ok(mut c) = counts().lock() {
+            let app = CURRENT_APP.load(Ordering::SeqCst); // under the lock: see State::renumber
             f(c.per_app.entry(app).or_default());
         }
     }
@@ -289,8 +300,8 @@ mod imp {
                         KEYS_TOTAL.fetch_add(1, Ordering::Relaxed);
                         UNFLUSHED_KEYS.fetch_add(1, Ordering::Relaxed);
                         let id = key_id(vk as u32, kb.flags.0 & LLKHF_EXTENDED.0 != 0);
-                        let app = CURRENT_APP.load(Ordering::Relaxed);
                         if let Ok(mut c) = counts().lock() {
+                            let app = CURRENT_APP.load(Ordering::SeqCst); // under the lock: see State::renumber
                             c.per_app.entry(app).or_default().keys += 1;
                             *c.per_key.entry(id).or_default() += 1;
                             *c.per_app_key.entry((app, id)).or_default() += 1;

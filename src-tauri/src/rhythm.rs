@@ -109,6 +109,8 @@ pub fn current_stream() -> Option<u32> {
 
 struct Session {
     app_id: i64,
+    /// Its key, name and path: after a backup is restored, the app has another id.
+    app: Option<(String, String, Option<String>)>,
     started: f64,
     tick: Instant,
     last_total: u64,
@@ -152,9 +154,13 @@ fn save(write: &Mutex<Connection>, s: &Session) -> Result<()> {
     let peak = SESSION_PEAK.load(Ordering::Relaxed).max(series.iter().copied().max().unwrap_or(0) as u64);
     let blob: Vec<u8> = series.iter().flat_map(|k| k.to_le_bytes()).collect();
     let conn = write.lock().unwrap();
+    let app_id = match &s.app {
+        Some((key, name, path)) => db::upsert_app(&conn, key, name, path.as_deref())?,
+        None => s.app_id,
+    };
     conn.execute(
         "INSERT INTO rhythm_session (app_id, start, end, keys, peak_kps, best_stream, streams, series) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![s.app_id, start, start + series.len() as f64, keys as i64, peak as i64, best, count, blob],
+        params![app_id, start, start + series.len() as f64, keys as i64, peak as i64, best, count, blob],
     )?;
     Ok(())
 }
@@ -231,6 +237,7 @@ pub fn start(write: Arc<Mutex<Connection>>) {
                     SESSION_PEAK.store(0, Ordering::Relaxed);
                     session = Some(Session {
                         app_id: game,
+                        app: write.lock().unwrap().query_row("SELECT key, name, path FROM app WHERE id = ?1", [game], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok(),
                         started: db::now_secs() as f64,
                         tick: now,
                         last_total: hooks::KEYS_TOTAL.load(Ordering::Relaxed),

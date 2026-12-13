@@ -9,7 +9,7 @@ use crate::db::{self, LANE_ACTIVITY, LANE_APP, LANE_DOC, NATIVE_SOURCE};
 use crate::{hooks, keys, win};
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -83,11 +83,23 @@ struct Pending {
     uptime: HashMap<(String, i64), i64>,
 }
 
+#[derive(Clone)]
+struct App {
+    id: i64,
+    name: String,
+    path: String,
+}
+
+#[derive(Default)]
 struct State {
     activity: Option<Seg>,
     app: Option<Seg>,
     doc: Option<Seg>,
-    app_ids: HashMap<String, (i64, String)>,
+    /// `Control::restored` when the ids here were looked up.
+    restored: u64,
+    app_ids: HashMap<String, App>,
+    /// Taken from `hooks::APP_IDS` for new ids, and not given them yet.
+    exes: HashMap<String, i64>,
     title_ids: HashMap<String, i64>,
     pending: Pending,
     last_net: win::NetTotals,
@@ -129,6 +141,72 @@ impl State {
             LANE_APP => self.app = seg,
             _ => self.doc = seg,
         }
+    }
+
+    /// Everything not in the database yet, the open segments included.
+    fn unsaved(&self) -> impl Iterator<Item = &Seg> {
+        self.pending.segs.iter().chain(&self.activity).chain(&self.app).chain(&self.doc)
+    }
+
+    /// After a backup was restored, apps and titles have other ids: give what isn't saved yet the ids of
+    /// the database as it is now, so it isn't lost or counted for another app. If that fails nothing has
+    /// changed, and it can be tried again. Call it with the database locked: a restore counts up
+    /// `restored` before it lets go.
+    fn renumber(&mut self, conn: &Connection, control: &Control) -> anyhow::Result<()> {
+        let restored = control.restored.load(Ordering::SeqCst);
+        if restored == self.restored {
+            return Ok(());
+        }
+        // Input up to here was counted for the old ids. From here on it has none, until the next look at
+        // what is in front. In this order, so nothing with an old id comes in after `take`.
+        hooks::CURRENT_APP.store(0, Ordering::SeqCst);
+        let exes = hooks::APP_IDS.lock().ok().and_then(|mut ids| ids.take()).unwrap_or_default();
+        self.exes.extend(exes);
+        self.pending.counts.merge(hooks::take());
+
+        let apps: HashSet<i64> = self.unsaved().filter_map(|s| if s.lane == LANE_APP { Some(s.ref_id) } else { s.app_id })
+            .chain(self.pending.counts.per_app.keys().copied())
+            .chain(self.pending.counts.per_app_key.keys().map(|(app, _)| *app))
+            .collect();
+        // The snapshot's own settings count from here on, titles included.
+        let keep_titles = control.track_titles.load(Ordering::Relaxed);
+        let titles: HashSet<i64> = self.unsaved().filter(|s| keep_titles && s.lane == LANE_DOC).map(|s| s.ref_id).collect();
+
+        let (mut app_ids, mut title_ids) = (HashMap::new(), HashMap::new());
+        let (mut new_app, mut new_title) = (HashMap::new(), HashMap::new());
+        let tx = conn.unchecked_transaction()?;
+        for (key, app) in self.app_ids.iter().filter(|(_, app)| apps.contains(&app.id)) {
+            let now = store_app(&tx, key, &app.name, &app.path)?;
+            new_app.insert(app.id, now.id);
+            app_ids.insert(key.clone(), now);
+        }
+        for (text, id) in self.title_ids.iter().filter(|(_, id)| titles.contains(id)) {
+            let now = db::upsert_title(&tx, text)?;
+            new_title.insert(*id, now);
+            title_ids.insert(text.clone(), now);
+        }
+        tx.commit()?;
+
+        let moved = |s: Seg| {
+            let ref_id = match s.lane {
+                LANE_APP => *new_app.get(&s.ref_id)?,
+                LANE_DOC => *new_title.get(&s.ref_id)?,
+                _ => s.ref_id,
+            };
+            Some(Seg { ref_id, app_id: s.app_id.and_then(|a| new_app.get(&a).copied()), ..s })
+        };
+        let app_now = |id: i64| new_app.get(&id).copied().unwrap_or(0);
+        self.pending.segs = std::mem::take(&mut self.pending.segs).into_iter().filter_map(moved).collect();
+        for slot in [&mut self.activity, &mut self.app, &mut self.doc] {
+            *slot = slot.take().and_then(moved);
+        }
+        self.pending.counts.rename_apps(app_now);
+        if let Ok(mut ids) = hooks::APP_IDS.lock() {
+            let exes = std::mem::take(&mut self.exes).into_iter().map(|(exe, id)| (exe, app_now(id))).filter(|(_, id)| *id != 0);
+            ids.get_or_insert_default().extend(exes);
+        }
+        (self.app_ids, self.title_ids, self.restored) = (app_ids, title_ids, restored);
+        Ok(())
     }
 
     /// Store what is open so far and carry on from `at`. While you may be on your way to
@@ -186,15 +264,7 @@ pub fn start(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
 }
 
 fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
-    let mut st = State {
-        activity: None,
-        app: None,
-        doc: None,
-        app_ids: HashMap::new(),
-        title_ids: HashMap::new(),
-        pending: Pending::default(),
-        last_net: win::net_totals().unwrap_or_default(),
-    };
+    let mut st = State { restored: control.restored.load(Ordering::SeqCst), last_net: win::net_totals().unwrap_or_default(), ..State::default() };
     let mut last_tick = db::now_secs();
     let mut last_flush = last_tick;
     // Since when saving has failed, if it does.
@@ -203,24 +273,18 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
     let (mut presence_checked, mut presence, mut present_until) = (0i64, false, 0i64);
 
     let mut watch = hooks::Watch::default();
-    let mut restored = control.restored.load(Ordering::SeqCst);
     loop {
         std::thread::sleep(TICK);
         let now = db::now_secs();
         let gap = now - last_tick;
         last_tick = now;
 
-        // A backup was restored: app and title ids may mean something else now. Start over.
-        let r = control.restored.load(Ordering::SeqCst);
-        if r != restored {
-            restored = r;
-            st.app_ids.clear();
-            if let Ok(mut ids) = hooks::APP_IDS.lock() {
-                *ids = None;
+        // A backup was restored: app and title ids mean something else now. If this can't be done yet,
+        // nothing is looked up or saved until it is.
+        if control.restored.load(Ordering::SeqCst) != st.restored {
+            if let Ok(conn) = write.lock() {
+                let _ = st.renumber(&conn, &control);
             }
-            st.title_ids.clear();
-            (st.activity, st.app, st.doc) = (None, None, None);
-            st.pending.segs.clear();
         }
 
         let paused = control.is_paused(now);
@@ -271,7 +335,7 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                 match win::foreground() {
                     Some(fg) => {
                         let key = db::app_key_from_path(&fg.exe_path);
-                        if let Some((app_id, name)) = resolve_app(&write, &mut st, &key, &fg.exe_path) {
+                        if let Some((app_id, name)) = resolve_app(&write, &control, &mut st, &key, &fg.exe_path) {
                             hooks::CURRENT_APP.store(app_id, Ordering::Relaxed);
                             if crate::counter::linked() {
                                 if let Ok(mut ids) = hooks::APP_IDS.lock() {
@@ -285,7 +349,7 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                             app_name = Some(name);
                             let title = fg.title.trim().to_string();
                             if control.track_titles.load(Ordering::Relaxed) && !title.is_empty() {
-                                match resolve_title(&write, &mut st, &title) {
+                                match resolve_title(&write, &control, &mut st, &title) {
                                     Some(tid) => st.ensure(LANE_DOC, tid, Some(app_id), now),
                                     // Couldn't be looked up: don't credit this time to the last title.
                                     None => st.close(LANE_DOC, now),
@@ -359,7 +423,7 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             if let Some(conn) = guard {
                 // Seqlock: readers of "database + unflushed" retry while this is odd.
                 hooks::FLUSH_SEQ.fetch_add(1, Ordering::SeqCst);
-                match flush(&conn, &st.pending, now) {
+                match st.renumber(&conn, &control).and_then(|_| flush(&conn, &st.pending, now)) {
                     Ok(()) => {
                         let (k, c) = st.pending.counts.per_app.values().fold((0, 0), |(k, c), a| (k + a.keys, c + a.clicks));
                         hooks::UNFLUSHED_KEYS.fetch_sub(k as i64, Ordering::SeqCst);
@@ -385,30 +449,45 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
     }
 }
 
-fn resolve_app(write: &Mutex<Connection>, st: &mut State, key: &str, path: &str) -> Option<(i64, String)> {
-    if let Some(v) = st.app_ids.get(key) {
-        return Some(v.clone());
+fn resolve_app(write: &Mutex<Connection>, control: &Control, st: &mut State, key: &str, path: &str) -> Option<(i64, String)> {
+    if let Some(app) = st.app_ids.get(key) {
+        return Some((app.id, app.name.clone()));
     }
     let conn = write.lock().ok()?;
+    // A backup was restored just now: this id wouldn't go with the ones remembered here.
+    if control.restored.load(Ordering::SeqCst) != st.restored {
+        return None;
+    }
     let name = win::app_display_name(path).unwrap_or_else(|| {
         let stem = key.trim_end_matches(".exe");
         let mut c = stem.chars();
         c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
     });
-    let id = db::upsert_app(&conn, key, &name, Some(path)).ok()?;
-    let stored: String = conn.query_row("SELECT name FROM app WHERE id = ?1", [id], |r| r.get(0)).ok()?;
-    st.app_ids.insert(key.to_string(), (id, stored.clone()));
-    Some((id, stored))
+    let app = store_app(&conn, key, &name, path).ok()?;
+    st.app_ids.insert(key.to_string(), app.clone());
+    Some((app.id, app.name))
 }
 
-fn resolve_title(write: &Mutex<Connection>, st: &mut State, title: &str) -> Option<i64> {
+/// The app as the database has it, added if it isn't there. It may have another name there.
+fn store_app(conn: &Connection, key: &str, name: &str, path: &str) -> anyhow::Result<App> {
+    let id = db::upsert_app(conn, key, name, Some(path))?;
+    let name = conn.query_row("SELECT name FROM app WHERE id = ?1", [id], |r| r.get(0))?;
+    Ok(App { id, name, path: path.to_string() })
+}
+
+fn resolve_title(write: &Mutex<Connection>, control: &Control, st: &mut State, title: &str) -> Option<i64> {
     if let Some(id) = st.title_ids.get(title) {
         return Some(*id);
     }
     let conn = write.lock().ok()?;
+    if control.restored.load(Ordering::SeqCst) != st.restored {
+        return None;
+    }
     let id = db::upsert_title(&conn, title).ok()?;
     if st.title_ids.len() > 5000 {
-        st.title_ids.clear();
+        // Those of time that isn't saved yet are still needed if a backup is restored.
+        let unsaved: HashSet<i64> = st.unsaved().filter(|s| s.lane == LANE_DOC).map(|s| s.ref_id).collect();
+        st.title_ids.retain(|_, id| unsaved.contains(id));
     }
     st.title_ids.insert(title.to_string(), id);
     Some(id)
@@ -499,6 +578,82 @@ fn flush(conn: &Connection, p: &Pending, now: i64) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What wasn't saved yet when a backup was restored used to be lost, or counted for another app.
+    #[test]
+    fn unsaved_time_and_input_move_to_a_restored_database() {
+        let open = || {
+            let conn = Connection::open_in_memory().unwrap();
+            db::migrate(&conn).unwrap();
+            conn
+        };
+        let (before, after) = (open(), open());
+        let mut st = State::default();
+        for key in ["one.exe", "two.exe", "unused.exe"] {
+            let app = store_app(&before, key, key, key).unwrap();
+            st.app_ids.insert(key.into(), app);
+        }
+        for title in ["first", "second"] {
+            st.title_ids.insert(title.into(), db::upsert_title(&before, title).unwrap());
+        }
+        // In the backup the same numbers are other apps and titles, and one app has a name of its own.
+        for key in ["other.exe", "another.exe", "two.exe"] {
+            store_app(&after, key, if key == "two.exe" { "Mine" } else { key }, key).unwrap();
+        }
+        db::upsert_title(&after, "other").unwrap();
+        let (one, two) = (st.app_ids["one.exe"].id, st.app_ids["two.exe"].id);
+        let (first, second) = (st.title_ids["first"], st.title_ids["second"]);
+        st.pending.segs = vec![
+            Seg { lane: LANE_APP, start: 100, end: 200, ref_id: one, app_id: None },
+            Seg { lane: LANE_DOC, start: 100, end: 200, ref_id: first, app_id: Some(one) },
+        ];
+        st.activity = Some(Seg { lane: LANE_ACTIVITY, start: 100, end: 100, ref_id: 1, app_id: None });
+        st.app = Some(Seg { lane: LANE_APP, start: 200, end: 200, ref_id: two, app_id: None });
+        st.doc = Some(Seg { lane: LANE_DOC, start: 200, end: 200, ref_id: second, app_id: Some(two) });
+        st.pending.counts.per_app.insert(one, hooks::AppCounts { keys: 5, ..Default::default() });
+        st.pending.counts.per_app.insert(two, hooks::AppCounts { keys: 7, ..Default::default() });
+        st.pending.counts.per_app.insert(0, hooks::AppCounts { keys: 1, ..Default::default() });
+        st.pending.counts.per_app_key.insert((two, 0x41), 7);
+
+        let control = Control::from_settings(&after);
+        st.renumber(&after, &control).unwrap();
+        assert_eq!(st.app.unwrap().ref_id, two, "nothing was restored: the same ids");
+        control.restored.fetch_add(1, Ordering::SeqCst);
+        // The first try fails: nothing has changed, and the next one does it all.
+        *hooks::APP_IDS.lock().unwrap() = Some(HashMap::from([("C:\\one.exe".to_string(), one), ("C:\\unused.exe".to_string(), st.app_ids["unused.exe"].id)]));
+        assert!(st.renumber(&Connection::open_in_memory().unwrap(), &control).is_err());
+        assert_eq!((st.app.unwrap().ref_id, st.pending.segs[0].ref_id, st.pending.counts.per_app[&one].keys), (two, one, 5));
+        st.renumber(&after, &control).unwrap();
+        assert_eq!(hooks::APP_IDS.lock().unwrap().take().unwrap(), HashMap::from([("C:\\one.exe".to_string(), st.app_ids["one.exe"].id)]));
+        st.close_all(300);
+        flush(&after, &st.pending, 300).unwrap();
+
+        let all = |sql: &str| -> Vec<String> { after.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap() };
+        assert_eq!(all("SELECT a.key || ' ' || s.start FROM segment s JOIN app a ON a.id = s.ref WHERE s.lane = 1 ORDER BY s.start"), ["one.exe 100", "two.exe 200"]);
+        assert_eq!(all("SELECT t.text || ' ' || a.key FROM segment s JOIN title t ON t.id = s.ref JOIN app a ON a.id = s.app_id WHERE s.lane = 2 ORDER BY s.start"), ["first one.exe", "second two.exe"]);
+        assert_eq!(all("SELECT ref || ' ' || start || ' ' || end FROM segment WHERE lane = 0"), ["1 100 300"]);
+        assert_eq!(all("SELECT COALESCE(a.name, '?') || ' ' || i.keys FROM input_hour i LEFT JOIN app a ON a.id = i.app_id ORDER BY i.keys"), ["? 1", "one.exe 5", "Mine 7"]);
+        assert_eq!(all("SELECT a.key || ' ' || k.count FROM key_app_day k JOIN app a ON a.id = k.app_id"), ["two.exe 7"]);
+        assert!(all("SELECT key FROM app WHERE key = 'unused.exe'").is_empty(), "only what is needed is added");
+        assert!(st.app_ids.contains_key("two.exe") && !st.app_ids.contains_key("unused.exe"));
+    }
+
+    #[test]
+    fn titles_stay_out_of_a_backup_that_does_not_keep_them() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::migrate(&conn).unwrap();
+        db::set_setting(&conn, "track_titles", "false").unwrap();
+        let mut st = State::default();
+        st.app_ids.insert("one.exe".into(), App { id: 9, name: "One".into(), path: "one.exe".into() });
+        st.title_ids.insert("made up".into(), 4);
+        st.pending.segs = vec![Seg { lane: LANE_DOC, start: 100, end: 200, ref_id: 4, app_id: Some(9) }];
+        st.app = Some(Seg { lane: LANE_APP, start: 200, end: 200, ref_id: 9, app_id: None });
+        let control = Control::from_settings(&conn);
+        control.restored.fetch_add(1, Ordering::SeqCst);
+        st.renumber(&conn, &control).unwrap();
+        assert!(st.pending.segs.is_empty() && st.title_ids.is_empty() && st.app.is_some());
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM title", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
 
     #[test]
     fn a_returning_adapter_is_not_counted_twice() {

@@ -8,7 +8,7 @@ use crate::problem_list::Problem;
 use crate::trouble;
 use anyhow::{anyhow, Result};
 use chrono::{Datelike, Local, TimeZone};
-use rusqlite::{Connection, OpenFlags, MAIN_DB};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, MAIN_DB};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ fn load(data_dir: &Path) -> Result<Vec<BackupInfo>> {
 /// When and why a snapshot was taken, from its name.
 fn named(file: &str) -> Option<(i64, &'static str)> {
     let stem = file.strip_prefix("katsudo-")?.strip_suffix(".db")?;
-    let kind = ["nightly", "manual", "pre-import", "pre-restore", "pre-sync"].into_iter().find(|k| stem.ends_with(&format!("-{k}")))?;
+    let kind = ["nightly", "manual", "pre-import", "pre-restore", "pre-sync", "synced", "synced-again"].into_iter().find(|k| stem.ends_with(&format!("-{k}")))?;
     let at = chrono::NaiveDateTime::parse_from_str(stem.get(..15)?, "%Y%m%d-%H%M%S").ok()?;
     Some((Local.from_local_datetime(&at).earliest()?.timestamp(), kind))
 }
@@ -114,12 +114,84 @@ fn copy_to(db_path: &Path, dest: &Path) -> Result<()> {
 /// A checked copy of the database at `dest`, written beside it first and moved into place, so
 /// a sync tool never picks up half a file.
 pub fn export_to(db_path: &Path, dest: &Path) -> Result<()> {
+    export_after(db_path, dest, |_| Ok(()))
+}
+
+/// As `export_to`; `first` gets the new copy before anything at `dest` is replaced.
+fn export_after(db_path: &Path, dest: &Path, first: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let tmp = dest.with_extension("partial");
     copy_to(db_path, &tmp)?;
-    let done = verify(&tmp).and_then(|_| Ok(std::fs::rename(&tmp, dest)?));
+    let done = verify(&tmp).and_then(|_| first(&tmp)).and_then(|_| Ok(std::fs::rename(&tmp, dest)?));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
+    done
+}
+
+const RESTORED: &str = "restored";
+
+/// Notes in a database that it was just put back from a snapshot, and when. It stays there, and goes
+/// along into the sync folder, so the file there tells which restore it was written after.
+fn mark_restored(conn: &Connection) -> Result<()> {
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![RESTORED, Local::now().timestamp_micros().to_string()])?;
+    Ok(())
+}
+
+fn restored_at(db: &Path) -> Result<Option<i64>> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let at: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = ?1", [RESTORED], |r| r.get(0)).optional()?;
+    Ok(at.and_then(|v| v.parse().ok()))
+}
+
+/// Writes this PC's file in the sync folder. If a backup was restored since the one there was written, that
+/// one goes to the snapshots first: it can hold hours that nothing else does.
+pub fn export_synced(db_path: &Path, dest: &Path, data_dir: &Path) -> Result<()> {
+    // "Sync now" and the one every six hours would write the same files.
+    static ONE_SYNC: Mutex<()> = Mutex::new(());
+    let _guard = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    export_after(db_path, dest, |new| {
+        // Asked of the copy, not of the database: only the copy goes there.
+        let Some(restored) = restored_at(new)? else { return Ok(()) };
+        let keep = || match dest.try_exists()? && restored_at(dest).ok().flatten() != Some(restored) {
+            true => keep_synced(dest, data_dir, restored),
+            false => Ok(()),
+        };
+        keep().map_err(|e: anyhow::Error| {
+            let text = format!("After going back to a backup, Katsudō keeps a copy of this PC's file in the sync folder before it writes a new one. That copy couldn't be made, so nothing was synced. Check that the disk isn't full. ({e})");
+            e.context(text)
+        })
+    })
+}
+
+/// Copies a file of the sync folder to the snapshots, dated when it was synced. One that is no good
+/// database is left out: there's nothing in it to go back to.
+fn keep_synced(synced: &Path, data_dir: &Path, restored: i64) -> Result<()> {
+    std::fs::create_dir_all(dir(data_dir))?;
+    // The folder may be on a slow network, so this comes before the lock that a restore waits for.
+    let copy = dir(data_dir).join("synced.partial");
+    let done = std::fs::copy(synced, &copy).map_err(anyhow::Error::from).and_then(|size| {
+        match verify(&copy) {
+            Err(e) if crate::db::out_of_reach(&e) => return Err(e),
+            Err(_) => return Ok(()),
+            Ok(()) => {}
+        }
+        let at: chrono::DateTime<Local> = std::fs::metadata(synced)?.modified()?.into();
+        // One written between two restores of the same day has a kind of its own, so it can't push out
+        // the one from before the first.
+        let kind = if restored_at(&copy)?.is_some_and(|before| restored - before < 24 * 3600 * 1_000_000) { "synced-again" } else { "synced" };
+        let file = format!("katsudo-{}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        recover(data_dir)?;
+        let mut items = load(data_dir)?;
+        if items.iter().any(|b| b.file == file) {
+            return Ok(()); // kept by a sync that didn't get to the end
+        }
+        std::fs::rename(&copy, dir(data_dir).join(&file))?;
+        items.push(BackupInfo { file: file.clone(), created_at: at.timestamp(), size, verified: true, kind: kind.into(), note: None });
+        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        save_index(data_dir, &prune(data_dir, items, Some(&file)))
+    });
+    let _ = std::fs::remove_file(&copy);
     done
 }
 
@@ -185,13 +257,16 @@ fn verify(path: &Path) -> Result<()> {
 }
 
 /// Keep the newest snapshot per day for 14 days and per week for 8 weeks, plus the
-/// three newest safety snapshots (pre-import, pre-restore) and the newest one taken before a
-/// sync, which happens every few hours and must not push the others out. Of those that failed
-/// their check only the newest stays, and never in a good one's place. Delete the rest.
+/// three newest safety snapshots (pre-import, pre-restore), the one from before the first of
+/// several restores in a row, the three newest files kept from the sync folder of each kind, and the
+/// newest snapshot taken before a sync, which happens every few hours and must not push the others out.
+/// Of those that failed their check only the newest stays, and never in a good one's place.
+/// Delete the rest.
 fn prune(data_dir: &Path, items: Vec<BackupInfo>, protect: Option<&str>) -> Vec<BackupInfo> {
+    let first = before_first_restore(&items);
     let mut keep = Vec::new();
     let (mut days, mut weeks) = (HashSet::new(), HashSet::new());
-    let (mut safety, mut sync, mut weekly, mut failed) = (0, 0, 0, 0);
+    let (mut safety, mut sync, mut synced, mut again, mut weekly, mut failed) = (0, 0, 0, 0, 0, 0);
     for b in items {
         let dt = Local.timestamp_opt(b.created_at, 0).single().unwrap_or_else(Local::now);
         let day = dt.date_naive();
@@ -204,9 +279,15 @@ fn prune(data_dir: &Path, items: Vec<BackupInfo>, protect: Option<&str>) -> Vec<
         } else if b.kind == "pre-sync" {
             sync += 1;
             sync <= 1
+        } else if b.kind == "synced" {
+            synced += 1;
+            synced <= 3
+        } else if b.kind == "synced-again" {
+            again += 1;
+            again <= 3
         } else if b.kind.starts_with("pre-") {
             safety += 1;
-            safety <= 3
+            safety <= 3 || first.as_deref() == Some(b.file.as_str())
         } else if days.len() < 14 && days.insert(day) {
             weeks.insert(week);
             true
@@ -223,6 +304,20 @@ fn prune(data_dir: &Path, items: Vec<BackupInfo>, protect: Option<&str>) -> Vec<
         }
     }
     keep
+}
+
+/// Someone looking for the right snapshot restores one after another, and each takes a snapshot first.
+/// What they had before the first is the one they may want back: the last of the pre-restore
+/// snapshots, newest first, with less than a day between each and the next.
+fn before_first_restore(items: &[BackupInfo]) -> Option<String> {
+    let mut first: Option<&BackupInfo> = None;
+    for b in items.iter().filter(|b| b.kind == "pre-restore" && b.verified) {
+        if first.is_some_and(|f| f.created_at - b.created_at > 24 * 3600) {
+            break;
+        }
+        first = Some(b);
+    }
+    first.map(|b| b.file.clone())
 }
 
 /// `katsudo.db-wal` for `katsudo.db`: the newest changes, which SQLite keeps beside the database.
@@ -253,10 +348,10 @@ fn copy_damaged(db_path: &Path, data_dir: &Path) -> Result<PathBuf> {
 }
 
 /// The newest snapshot that passes its check now, for a database that can't be opened: its file and when
-/// it was taken. From the folder itself, since the list may be damaged too. One taken before a restore
-/// holds what someone chose to go back from, so it comes last.
+/// it was taken. From the folder itself, since the list may be damaged too. One from before a restore,
+/// of the sync folder too, holds what someone may have chosen to go back from, so it comes last.
 pub fn newest_good(data_dir: &Path) -> Option<(String, i64)> {
-    let mut all: Vec<_> = std::fs::read_dir(dir(data_dir)).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter_map(|f| named(&f).map(|(at, kind)| (kind == "pre-restore", std::cmp::Reverse(at), f))).collect();
+    let mut all: Vec<_> = std::fs::read_dir(dir(data_dir)).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter_map(|f| named(&f).map(|(at, kind)| (kind == "pre-restore" || kind.starts_with("synced"), std::cmp::Reverse(at), f))).collect();
     all.sort();
     all.into_iter().find(|(_, _, f)| verify(&dir(data_dir).join(f)).is_ok()).map(|(_, at, f)| (f, at.0))
 }
@@ -269,10 +364,9 @@ pub fn missing(db_path: &Path) -> bool {
     }
 }
 
-/// Puts a snapshot in the place of a database that can't be opened, and that nothing has open. The
-/// damaged file stays beside it under another name, which is the answer.
-pub fn replace_damaged(db_path: &Path, data_dir: &Path, file: &str) -> Result<PathBuf> {
-    // Whole and checked before anything of the old one moves.
+/// A snapshot copied to a file of its own beside the database, whole, checked and marked as restored before
+/// anything of the old database changes.
+fn made_ready(data_dir: &Path, file: &str) -> Result<PathBuf> {
     let new = data_dir.join("katsudo.restoring");
     let ready = || -> Result<()> {
         std::fs::copy(dir(data_dir).join(file), &new)?;
@@ -280,14 +374,23 @@ pub fn replace_damaged(db_path: &Path, data_dir: &Path, file: &str) -> Result<Pa
         #[allow(clippy::permissions_set_readonly_false)]
         mark.set_readonly(false);
         std::fs::set_permissions(&new, mark)?;
+        verify(&new)?;
+        mark_restored(&Connection::open(&new)?)?;
         std::fs::OpenOptions::new().write(true).open(&new)?.sync_all()?;
         verify(&new)
     };
-    let done = ready().and_then(|_| swap(db_path, &new, &damaged_name(data_dir)));
-    if done.is_err() {
+    ready().map(|_| new.clone()).inspect_err(|_| {
         let _ = std::fs::remove_file(&new);
-    }
-    done
+    })
+}
+
+/// Puts a snapshot in the place of a database that can't be opened, and that nothing has open. The
+/// damaged file stays beside it under another name, which is the answer.
+pub fn replace_damaged(db_path: &Path, data_dir: &Path, file: &str) -> Result<PathBuf> {
+    let new = made_ready(data_dir, file)?;
+    swap(db_path, &new, &damaged_name(data_dir)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&new);
+    })
 }
 
 /// `new` becomes the database, and what was there becomes `kept`, with its newest changes. All or nothing.
@@ -325,8 +428,14 @@ pub fn restore(write: &mut Connection, db_path: &Path, data_dir: &Path, file: &s
     if file.contains(['/', '\\']) || !file.ends_with(".db") {
         return Err(anyhow!("not a backup file name: {file}"));
     }
-    let path = dir(data_dir).join(file);
-    verify(&path)?;
+    verify(&dir(data_dir).join(file))?;
+    let new = made_ready(data_dir, file)?;
+    let done = restore_from(&new, write, db_path, data_dir, file);
+    let _ = std::fs::remove_file(&new);
+    done
+}
+
+fn restore_from(new: &Path, write: &mut Connection, db_path: &Path, data_dir: &Path, file: &str) -> Result<Option<PathBuf>> {
     let damaged = match run_keeping(db_path, data_dir, "pre-restore", Some(file)) {
         Ok(b) => !b.verified, // SQLite can copy some damaged files without noticing, and leave things out
         Err(e) if crate::db::damaged(&e) => true,
@@ -334,16 +443,13 @@ pub fn restore(write: &mut Connection, db_path: &Path, data_dir: &Path, file: &s
         Err(e) => return Err(e),
     };
     // Opening a missing file would create an empty one and restore that: look again.
-    if !path.is_file() {
-        return Err(anyhow!("the snapshot {file} is no longer there"));
-    }
-    verify(&path)?;
+    verify(new)?;
     let mut kept = None;
     if damaged {
         trouble::note(Problem::Damaged, crate::problems::Detail::None);
         kept = Some(copy_damaged(db_path, data_dir)?);
     }
-    let done = write.restore(MAIN_DB, &path, None::<fn(rusqlite::backup::Progress)>).map_err(anyhow::Error::from).and_then(|_| {
+    let done = write.restore(MAIN_DB, new, None::<fn(rusqlite::backup::Progress)>).map_err(anyhow::Error::from).and_then(|_| {
         write.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         // An older snapshot may predate columns this version reads.
         crate::db::migrate(write)?;
@@ -598,6 +704,101 @@ mod tests {
         let bad = |n: i64| BackupInfo { file: format!("bad{n}.db"), created_at: good.created_at + n, size: 0, verified: false, kind: "nightly".into(), note: None };
         let kept = prune(&data, vec![bad(2), bad(1), good.clone()], None);
         assert_eq!(kept.iter().map(|b| b.file.as_str()).collect::<Vec<_>>(), ["bad2.db", good.file.as_str()]);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Trying one snapshot after another used to push out what there was before the first.
+    #[test]
+    fn many_restores_in_a_row_keep_what_there_was_before_the_first() {
+        let (data, db_path, mut conn) = scratch("row");
+        let good = run(&db_path, &data, "manual").unwrap();
+        conn.execute("INSERT INTO meta (key, value) VALUES ('marker', 'today')", []).unwrap();
+        for _ in 0..6 {
+            restore(&mut conn, &db_path, &data, &good.file).unwrap();
+        }
+        let kept: Vec<_> = list(&data).into_iter().filter(|b| b.kind == "pre-restore").collect();
+        assert_eq!(kept.len(), 4);
+        // The very first is among them, and going back to it brings everything back.
+        let has = |b: &&BackupInfo| marker_in(&dir(&data).join(&b.file)).is_some();
+        let first = kept.iter().find(has).expect("the first one").file.clone();
+        restore(&mut conn, &db_path, &data, &first).unwrap();
+        assert_eq!(marker(&conn), "today");
+        drop(conn);
+        // A restore more than a day later starts a new row.
+        let at = |file: &str, hours: i64| BackupInfo { file: file.into(), created_at: good.created_at - hours * 3600, size: 0, verified: true, kind: "pre-restore".into(), note: None };
+        assert_eq!(before_first_restore(&[at("c", 0), at("b", 20), at("a", 40), at("old", 70)]).as_deref(), Some("a"));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    fn marker_in(db: &Path) -> Option<String> {
+        let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        conn.query_row("SELECT value FROM meta WHERE key = 'marker'", [], |r| r.get(0)).optional().unwrap()
+    }
+
+    /// After a restore the next sync used to write over the newer file in the sync folder.
+    #[test]
+    fn the_synced_file_is_kept_after_a_restore() {
+        let (data, db_path, mut conn) = scratch("synced");
+        let mine = data.join("katsudo-PC-12345678.db");
+        let sync = || export_synced(&db_path, &mine, &data).unwrap();
+        let of = |kind: &str| list(&data).into_iter().filter(|b| b.kind == kind).collect::<Vec<_>>();
+        let synced = || of("synced");
+        let good = run(&db_path, &data, "manual").unwrap();
+        conn.execute("INSERT INTO meta (key, value) VALUES ('marker', 'newest')", []).unwrap();
+        sync();
+        sync();
+        assert!(synced().is_empty(), "nothing was restored, so nothing is kept");
+        restore(&mut conn, &db_path, &data, &good.file).unwrap();
+        // It can't be kept: then it isn't written over either.
+        let index = std::fs::read(index_path(&data)).unwrap();
+        std::fs::remove_file(index_path(&data)).unwrap();
+        std::fs::create_dir(index_path(&data)).unwrap();
+        assert!(export_synced(&db_path, &mine, &data).unwrap_err().to_string().contains("nothing was synced"));
+        assert_eq!(marker_in(&mine).as_deref(), Some("newest"));
+        assert!(!mine.with_extension("partial").exists());
+        std::fs::remove_dir(index_path(&data)).unwrap();
+        std::fs::write(index_path(&data), index).unwrap();
+
+        sync();
+        assert_eq!(marker_in(&mine), None);
+        sync();
+        let kept = synced();
+        assert_eq!(kept.len(), 1, "once, and not at every sync from then on");
+        assert_eq!(named(&kept[0].file), Some((kept[0].created_at, "synced")));
+        restore(&mut conn, &db_path, &data, &kept[0].file).unwrap();
+        assert_eq!(marker(&conn), "newest");
+        // A file there that is no database has nothing to keep, and stops nothing.
+        std::fs::write(&mine, b"half a file").unwrap();
+        sync();
+        assert_eq!((synced().len(), marker_in(&mine).as_deref()), (1, Some("newest")));
+
+        // Restoring and syncing again and again keeps the one from before the first restore.
+        for _ in 0..5 {
+            restore(&mut conn, &db_path, &data, &good.file).unwrap();
+            sync();
+        }
+        assert_eq!(marker_in(&dir(&data).join(&synced()[0].file)).as_deref(), Some("newest"));
+        assert!((1..=3).contains(&of("synced-again").len()));
+        // Another sync folder has its own file, with its own newest hours.
+        let other = data.join("katsudo-PC-elsewhere.db");
+        std::fs::copy(dir(&data).join(&synced()[0].file), &other).unwrap();
+        std::fs::File::options().write(true).open(&other).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(90)).unwrap();
+        export_synced(&db_path, &other, &data).unwrap();
+        assert_eq!(synced().len(), 2);
+
+        // Put in place of a damaged database: also the first time Katsudō didn't get to open it.
+        drop(conn);
+        std::fs::copy(dir(&data).join(&synced()[0].file), &mine).unwrap();
+        std::fs::File::options().write(true).open(&mine).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(200)).unwrap();
+        break_page(&db_path, 1);
+        replace_damaged(&db_path, &data, &good.file).unwrap();
+        conn = crate::db::open(&db_path).unwrap();
+        sync();
+        assert_eq!(synced().len(), 3);
+        for left in ["backups/snapshot.partial", "backups/synced.partial", "katsudo.restoring"] {
+            assert!(!data.join(left).exists(), "{left}");
+        }
         drop(conn);
         let _ = std::fs::remove_dir_all(&data);
     }

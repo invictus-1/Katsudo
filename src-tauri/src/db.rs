@@ -137,6 +137,11 @@ pub fn unreadable(e: &anyhow::Error) -> bool {
     code(e) == Some(rusqlite::ErrorCode::SystemIoFailure)
 }
 
+/// Whether an error says nothing about the file itself: it couldn't be looked at.
+pub fn out_of_reach(e: &anyhow::Error) -> bool {
+    unreadable(e) || busy(e) || code(e) == Some(rusqlite::ErrorCode::CannotOpen)
+}
+
 /// Something else is using the database, so nothing was done to it.
 pub fn busy(e: &anyhow::Error) -> bool {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
