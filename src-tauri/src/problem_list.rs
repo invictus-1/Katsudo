@@ -31,7 +31,7 @@ crate::problems! {
 
     Busy = 15, "The database", "Another program, or another part of Katsudō, was using it.", "Close other programs that have the database open, such as a database viewer.";
     Full = 16, "The database", "The disk is full.", "Make room on the disk Katsudō's database is on.";
-    Damaged = 17, "The database", "The file is damaged.", "Try a snapshot on the Backups page. If that fails, delete nothing and ask for help: the files in the backups folder are whole copies.";
+    Damaged = 17, "The database", "The file is damaged.", "Restore a snapshot on the Backups page. If Katsudō doesn't open, it offers its newest good one. The damaged file is kept. If that fails, delete nothing and ask for help.";
     Denied = 18, "The database", "Windows couldn't read or write the file.", "Restart your PC. If it stays, an antivirus or a failing disk may be the reason.";
 
     Backup = 20, "Backups", "A snapshot couldn't be made.", "Check that the disk isn't full, then press \"Back up now\" on the Backups page.";

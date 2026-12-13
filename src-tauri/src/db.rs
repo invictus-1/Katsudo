@@ -122,6 +122,26 @@ pub fn open(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+fn code(e: &anyhow::Error) -> Option<rusqlite::ErrorCode> {
+    e.chain().find_map(|c| c.downcast_ref::<rusqlite::Error>()?.sqlite_error_code())
+}
+
+/// Whether an error says that the database file itself is damaged, not that it's busy or out of reach.
+pub fn damaged(e: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    matches!(code(e), Some(DatabaseCorrupt | NotADatabase))
+}
+
+/// Windows couldn't read or write a part of the file: a failing disk, for example.
+pub fn unreadable(e: &anyhow::Error) -> bool {
+    code(e) == Some(rusqlite::ErrorCode::SystemIoFailure)
+}
+
+/// Something else is using the database, so nothing was done to it.
+pub fn busy(e: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+    matches!(code(e), Some(DatabaseBusy | DatabaseLocked))
+}
 pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA)?;
     conn.execute(

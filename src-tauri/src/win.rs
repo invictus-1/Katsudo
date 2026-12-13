@@ -111,6 +111,22 @@ mod imp {
         }
     }
 
+    /// A question with yes and no, for when there is no window to ask it in.
+    pub fn ask(text: &str) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO};
+        unsafe { MessageBoxW(None, &HSTRING::from(text), windows::core::w!("Katsudō"), MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES }
+    }
+
+    /// Brings that question to the front, if it's there.
+    pub fn show_question() {
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
+        unsafe {
+            if let Ok(w) = FindWindowW(windows::core::w!("#32770"), windows::core::w!("Katsudō")) {
+                let _ = SetForegroundWindow(w);
+            }
+        }
+    }
+
     fn exe_of(pid: u32) -> Option<String> {
         unsafe {
             let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

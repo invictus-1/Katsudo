@@ -349,7 +349,7 @@ export const api = {
     invoke<Stat[]>('wp_account_import', { user, token, choices }),
   backups: () => invoke<BackupInfo[]>('list_backups'),
   backupNow: () => invoke<BackupInfo>('backup_now'),
-  restore: (file: string) => invoke<void>('restore_backup', { file }),
+  restore: (file: string) => invoke<string | null>('restore_backup', { file }),
   onImportProgress: (cb: (p: ImportProgress) => void): Promise<UnlistenFn> =>
     listen<ImportProgress>('import-progress', (e) => cb(e.payload)),
   onImportFinished: (cb: (o: ImportOutcome) => void): Promise<UnlistenFn> =>

@@ -28,16 +28,16 @@ export function Backups({ dataDir }: { dataDir: string }) {
 
   const restore = async (b: BackupInfo) => {
     const ok = await ask(
-      `Restore the snapshot from ${dateTime(b.created_at)}? The current database is backed up first, so this can be undone.`,
+      `Restore the snapshot from ${dateTime(b.created_at)}? The current database is backed up first, so this can be undone. If it is damaged, the damaged file is kept instead.`,
       { title: 'Restore backup', kind: 'warning', okLabel: `Restore ${dateTime(b.created_at)}`, cancelLabel: 'Cancel' },
     );
     if (!ok) return;
     setBusy(b.file);
     try {
-      await api.restore(b.file);
-      setMessage(`Restored ${dateTime(b.created_at)}. The previous state was saved as a pre-restore backup. Reloading…`);
+      const damaged = await api.restore(b.file);
+      setMessage(`Restored ${dateTime(b.created_at)}. ${damaged ? `The database was damaged. The damaged file is kept beside it as ${damaged}.` : 'The previous state was saved as a pre-restore backup.'} Reloading…`);
       // Everything on screen, the era and settings included, was read from the old database.
-      window.setTimeout(() => window.location.reload(), 1500);
+      window.setTimeout(() => window.location.reload(), damaged ? 6000 : 1500);
     } catch (e) {
       setMessage(String(e));
     }

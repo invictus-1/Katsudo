@@ -1238,8 +1238,9 @@ async fn backup_now(state: State<'_, AppState>) -> CmdResult<backup::BackupInfo>
         .map_err(err)
 }
 
+/// The answer is the name of the file a damaged database was kept as, if it was damaged.
 #[tauri::command]
-async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<()> {
+async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<Option<String>> {
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut conn = s.write.lock().map_err(|e| anyhow::anyhow!(e.to_string()))?;
@@ -1252,7 +1253,7 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<(
         s.control.track_titles.store(fresh.track_titles.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.track_input.store(fresh.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.presence_aware.store(fresh.presence_aware.load(Ordering::Relaxed), Ordering::Relaxed);
-        done
+        done.map(|kept| kept.and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())))
     })
     .await
     .map_err(err)?
@@ -1565,28 +1566,58 @@ fn cli_import(args: &[String]) -> anyhow::Result<()> {
 }
 
 /// Open the database, giving another program that is holding it a few seconds to let go. If it
-/// still won't open, say so: a tray app that just isn't there looks like it was never started.
-fn open_database(path: &std::path::Path) -> Connection {
+/// still won't open, say so: a tray app that just isn't there looks like it was never started. If it
+/// is damaged or gone, offer the newest good snapshot: the Backups page is out of reach.
+fn open_database(path: &std::path::Path, data_dir: &std::path::Path) -> Connection {
     let mut tries = 0;
+    // A first start has no snapshots, so there it's just a new database.
+    let mut went_back = backup::missing(path) && go_back(path, data_dir, Problem::Damaged, "is missing or empty");
     loop {
         match db::open(path).and_then(|c| db::migrate(&c).map(|_| c)) {
             Ok(c) => return c,
-            Err(_) if tries < 8 => {
+            Err(e) if tries < 8 && !db::damaged(&e) => {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
             Err(e) => {
+                let (damaged, unreadable) = (db::damaged(&e), db::unreadable(&e));
+                if !went_back && (damaged && go_back(path, data_dir, Problem::Damaged, "is damaged") || unreadable && go_back(path, data_dir, Problem::Denied, "can't be read")) {
+                    went_back = true;
+                    tries = 0;
+                    continue;
+                }
                 trouble::failed_db(Problem::Open, &e);
                 // Said here, and ended on purpose: not a crash to be told about next time.
                 problems::finish();
-                win::alert(&format!(
-                    "Katsudō couldn't open its database, so it can't start.\n\n{e}\n\nYour history is in {}, with snapshots in the backups folder beside it. If another program is holding the file, restarting your PC lets go of it.",
-                    path.display()
-                ));
+                let what = if damaged { "The file is damaged, and no good backup was found in the backups folder beside it. Nothing was changed, so don't delete anything: someone may still be able to save what is in it." } else { "If another program is holding the file, restarting your PC lets go of it. There are backups in the backups folder beside it." };
+                win::alert(&format!("Katsudō couldn't open its database, so it can't start.\n\n{what}\n\nYour history is in {}\n\n({e})", path.display()));
                 std::process::exit(1);
             }
         }
     }
+}
+
+/// Asks whether to go back to the newest good snapshot. True if that is done, false if there is none.
+/// If the answer is no, or it doesn't work, Katsudō says so and ends: nothing has changed.
+fn go_back(path: &std::path::Path, data_dir: &std::path::Path, why: Problem, what: &str) -> bool {
+    let Some((file, taken)) = backup::newest_good(data_dir) else { return false };
+    trouble::note(why, problems::Detail::None);
+    let taken = chrono::DateTime::from_timestamp(taken, 0).map(|t| t.with_timezone(&chrono::Local).format("%-d %B %Y, %H:%M").to_string()).unwrap_or_default();
+    let gone = backup::missing(path);
+    let stays = if gone { "" } else { " The old file isn't deleted. It stays in the same folder under another name." };
+    let end = if win::ask(&format!(
+        "Katsudō's database {what}, so Katsudō can't start with it.\n\nThere is a good backup from {taken}. What was counted after that isn't in it, and your settings go back to that time too.\n\nGo back to that backup?{stays}"
+    )) {
+        let Err(e) = backup::replace_damaged(path, data_dir, &file) else { return true };
+        trouble::failed(Problem::Restore, &e);
+        format!("The backup couldn't be put in place, so nothing was changed.\n\nCheck that the disk isn't full and restart your PC, then open Katsudō again. It will ask once more.\n\n({e})")
+    } else {
+        let over = if gone { "\n\nTo start over with an empty history instead, move the backups folder somewhere else first." } else { "" };
+        format!("Nothing was changed, and Katsudō closes now. It will ask again the next time you open it.{over}\n\nEverything is in {}", data_dir.display())
+    };
+    problems::finish();
+    win::alert(&end);
+    std::process::exit(1);
 }
 
 fn main() {
@@ -1829,6 +1860,15 @@ fn main() {
     // folder with KATSUDO_DATA_DIR (portable or test use) runs on its own. Must come first.
     if std::env::var_os("KATSUDO_DATA_DIR").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Still asking what to do about a damaged database: that question is all there is to show.
+            if app.try_state::<AppState>().is_none() {
+                if args.iter().any(|a| a == "--quit") {
+                    problems::finish();
+                    std::process::exit(0);
+                }
+                win::show_question();
+                return;
+            }
             if args.iter().any(|a| a == "--quit") {
                 graceful_exit(app);
             } else if !args.iter().any(|a| a == MINIMIZED_ARG) {
@@ -1866,7 +1906,10 @@ fn main() {
             std::fs::create_dir_all(&data_dir)?;
             import::cleanup_tmp(&data_dir.join("tmp"));
             let db_path = data_dir.join("katsudo.db");
-            let write = open_database(&db_path);
+            if elevation::is_elevated() && std::env::var_os("KATSUDO_DATA_DIR").is_none() {
+                elevation::allow_forwarding();
+            }
+            let write = open_database(&db_path, &data_dir);
             // Nothing is tracking yet, so no title is half way to being stored.
             let _ = db::prune_titles(&write);
             let _ = write.execute_batch("PRAGMA optimize;");
@@ -1876,9 +1919,6 @@ fn main() {
             let read = Arc::new(Mutex::new(read));
 
             default_autostart(app.handle(), &write);
-            if elevation::is_elevated() && std::env::var_os("KATSUDO_DATA_DIR").is_none() {
-                elevation::allow_forwarding();
-            }
             if is_installed_copy() && elevation::is_elevated() && elevation::outdated() {
                 std::thread::spawn(elevation::drop_old_task);
             }
