@@ -185,6 +185,27 @@ pub fn export_synced(db_path: &Path, dest: &Path, data_dir: &Path) -> Result<()>
     })
 }
 
+/// A retry may find the same snapshot. Another sync folder can have the same time
+/// down to the second and still contain different hours.
+fn same_snapshot(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut left, mut right) = ([0; 16384], [0; 16384]);
+    loop {
+        let n = a.read(&mut left)?;
+        if n == 0 {
+            return Ok(b.read(&mut right)? == 0);
+        }
+        b.read_exact(&mut right[..n])?;
+        if left[..n] != right[..n] {
+            return Ok(false);
+        }
+    }
+}
+
 /// Copies a file of the sync folder to the snapshots, dated when it was synced. One that is no good
 /// database is left out: there's nothing in it to go back to.
 fn keep_synced(synced: &Path, data_dir: &Path, restored: i64) -> Result<()> {
@@ -201,12 +222,17 @@ fn keep_synced(synced: &Path, data_dir: &Path, restored: i64) -> Result<()> {
         // One written between two restores of the same day has a kind of its own, so it can't push out
         // the one from before the first.
         let kind = if restored_at(&copy)?.is_some_and(|before| restored - before < 24 * 3600 * 1_000_000) { "synced-again" } else { "synced" };
-        let file = format!("katsudo-{}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
+        let mut file = format!("katsudo-{}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
         let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         recover(data_dir)?;
         let mut items = load(data_dir)?;
-        if items.iter().any(|b| b.file == file) {
-            return Ok(()); // kept by a sync that didn't get to the end
+        let mut n = 1;
+        while dir(data_dir).join(&file).try_exists()? {
+            if items.iter().any(|b| b.file == file && b.verified) && same_snapshot(&copy, &dir(data_dir).join(&file))? {
+                return Ok(());
+            }
+            n += 1;
+            file = format!("katsudo-{}-{n}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
         }
         std::fs::rename(&copy, dir(data_dir).join(&file))?;
         items.push(BackupInfo { file: file.clone(), created_at: at.timestamp(), size, verified: true, kind: kind.into(), note: None });
@@ -289,6 +315,11 @@ fn prune(data_dir: &Path, items: Vec<BackupInfo>, protect: Option<&str>) -> Vec<
     let mut keep = Vec::new();
     let (mut days, mut weeks) = (HashSet::new(), HashSet::new());
     let (mut safety, mut sync, mut synced, mut again, mut weekly, mut failed) = (0, 0, 0, 0, 0, 0);
+    // Reserve the protected sync file's place even if its timestamp sorts it last.
+    if let Some(saved) = items.iter().find(|b| Some(b.file.as_str()) == protect && b.verified) {
+        synced = i32::from(saved.kind == "synced");
+        again = i32::from(saved.kind == "synced-again");
+    }
     for b in items {
         let dt = Local.timestamp_opt(b.created_at, 0).single().unwrap_or_else(Local::now);
         let day = dt.date_naive();
@@ -771,6 +802,26 @@ mod tests {
     fn marker_in(db: &Path) -> Option<String> {
         let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         conn.query_row("SELECT value FROM meta WHERE key = 'marker'", [], |r| r.get(0)).optional().unwrap()
+    }
+
+    #[test]
+    fn sync_keeps_distinct_histories_with_the_same_time() {
+        let (data, db_path, conn) = scratch("sync-time");
+        let at = std::time::SystemTime::now();
+        for marker in ["early", "later"] {
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('marker', ?1)", [marker]).unwrap();
+            let path = data.join(format!("{marker}.db"));
+            export_to(&db_path, &path).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+            keep_synced(&path, &data, 1).unwrap();
+            // Retrying after interruption must not use another retention slot.
+            keep_synced(&path, &data, 1).unwrap();
+        }
+        let items = list(&data);
+        assert_eq!(items.len(), 2);
+        let mut saved: Vec<_> = items.iter().map(|b| marker_in(&dir(&data).join(&b.file)).unwrap()).collect();
+        saved.sort();
+        assert_eq!(saved, ["early", "later"]);
     }
 
     /// After a restore the next sync used to write over the newer file in the sync folder.
