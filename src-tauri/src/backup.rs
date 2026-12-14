@@ -48,16 +48,38 @@ fn load(data_dir: &Path) -> Result<Vec<BackupInfo>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e.into()),
     };
-    items.retain(|b| dir(data_dir).join(&b.file).exists());
     items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    Ok(items)
+    // Pruning acts on these names. Never let two rows keep and discard the same file.
+    let mut seen = HashSet::new();
+    let mut snapshots = Vec::new();
+    for item in items {
+        if snapshot_name(&item.file).is_some() && seen.insert(item.file.clone()) && dir(data_dir).join(&item.file).try_exists()? {
+            snapshots.push(item);
+        }
+    }
+    Ok(snapshots)
+}
+
+/// Only names we write, optionally numbered when several are taken in one second.
+fn snapshot_name(file: &str) -> Option<(chrono::NaiveDateTime, &'static str)> {
+    let stem = file.strip_prefix("katsudo-")?.strip_suffix(".db")?;
+    if !stem.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
+        return None;
+    }
+    let at = chrono::NaiveDateTime::parse_from_str(stem.get(..15)?, "%Y%m%d-%H%M%S").ok()?;
+    let mut rest = stem.get(15..)?.strip_prefix('-')?;
+    if rest.starts_with(|c: char| c.is_ascii_digit()) {
+        let (number, kind) = rest.split_once('-')?;
+        number.parse::<u32>().ok()?;
+        rest = kind;
+    }
+    let kind = ["nightly", "manual", "pre-import", "pre-restore", "pre-sync", "synced", "synced-again"].into_iter().find(|k| *k == rest)?;
+    Some((at, kind))
 }
 
 /// When and why a snapshot was taken, from its name.
 fn named(file: &str) -> Option<(i64, &'static str)> {
-    let stem = file.strip_prefix("katsudo-")?.strip_suffix(".db")?;
-    let kind = ["nightly", "manual", "pre-import", "pre-restore", "pre-sync", "synced", "synced-again"].into_iter().find(|k| stem.ends_with(&format!("-{k}")))?;
-    let at = chrono::NaiveDateTime::parse_from_str(stem.get(..15)?, "%Y%m%d-%H%M%S").ok()?;
+    let (at, kind) = snapshot_name(file)?;
     Some((Local.from_local_datetime(&at).earliest()?.timestamp(), kind))
 }
 
@@ -425,7 +447,7 @@ fn swap(db_path: &Path, new: &Path, kept: &Path) -> Result<PathBuf> {
 /// Replace the live database with a snapshot. A pre-restore snapshot is taken first. Of a damaged
 /// database that isn't possible: then the file is copied as it is, and the answer is the copy.
 pub fn restore(write: &mut Connection, db_path: &Path, data_dir: &Path, file: &str) -> Result<Option<PathBuf>> {
-    if file.contains(['/', '\\']) || !file.ends_with(".db") {
+    if snapshot_name(file).is_none() {
         return Err(anyhow!("not a backup file name: {file}"));
     }
     verify(&dir(data_dir).join(file))?;
@@ -510,6 +532,21 @@ mod tests {
         let conn = crate::db::open(&db_path).unwrap();
         crate::db::migrate(&conn).unwrap();
         (data, db_path, conn)
+    }
+
+    #[test]
+    fn only_one_index_entry_for_each_snapshot() {
+        let (data, db_path, _conn) = scratch("duplicate");
+        let good = run(&db_path, &data, "nightly").unwrap();
+        let mut other = good.clone();
+        other.file = "notes.db".into();
+        std::fs::write(dir(&data).join(&other.file), b"notes").unwrap();
+        save_index(&data, &[good.clone(), good.clone(), other]).unwrap();
+        let entries = load(&data).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].file, good.file);
+        assert!(named("katsudo-20261214-101010-notes-manual.db").is_none());
+        assert!(named("katsudo-20261214-101010-12-pre-restore.db").is_some());
     }
 
     /// Restoring the oldest safety snapshot used to prune it first (the snapshot taken before
