@@ -13,7 +13,7 @@ use anyhow::{anyhow, Context, Result};
 use base64::Engine;
 use serde::Serialize;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 const LATEST: &str = "https://api.github.com/repos/invictus-1/Katsudo/releases/latest";
@@ -157,22 +157,55 @@ pub fn install(tmp: &Path) -> Result<()> {
     let exe = download(&agent, &exe_url, MAX_INSTALLER)?;
     verify_release(&exe, &sig, &update.latest).map_err(refused)?;
     std::fs::create_dir_all(tmp)?;
-    let path: PathBuf = tmp.join(format!("Katsudo-Setup-{}.exe", update.latest));
-    std::fs::write(&path, &exe)?;
-    // Katsudō may be running as administrator and that folder is yours to write to: hold the
-    // file so nothing can change or swap it, and check what is really on disk, before it runs.
-    #[cfg(windows)]
-    let _held = {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_SHARE_READ: u32 = 1;
-        let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).context("opening the installer")?;
-        let mut on_disk = Vec::new();
-        held.read_to_end(&mut on_disk)?;
-        verify_release(&on_disk, &sig, &update.latest).map_err(refused)?;
-        held
-    };
-    // The installer asks this copy to save and quit before it replaces it.
-    quietly(|| std::process::Command::new(&path).spawn()).context("starting the installer")?;
+    let mut download = crate::backup::Staged::reserve(tmp, "exe")?;
+    let started = (|| -> Result<()> {
+        use std::io::Write;
+        download.owner.write_all(&exe)?;
+        download.owner.sync_all()?;
+        #[cfg(windows)]
+        let _held = hold_download(&mut download, |bytes| verify_release(bytes, &sig, &update.latest).map_err(refused))?;
+        quietly(|| std::process::Command::new(&download.path).spawn()).context("starting the installer")?;
+        Ok(())
+    })();
+    started.inspect_err(|_| download.discard())
+}
+
+#[cfg(windows)]
+fn hold_download(download: &mut crate::backup::Staged, check: impl FnOnce(&[u8]) -> Result<()>) -> Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // Keep an identity handle continuously, but give up write access before
+    // denying writes and renames through the final check and process creation.
+    let read = std::fs::File::open(&download.path)?;
+    if !download.owns(&read) {
+        return Err(anyhow!("The downloaded file changed."));
+    }
+    download.owner = read;
+    let mut held = std::fs::File::options().read(true).share_mode(1).open(&download.path)?;
+    if !download.owns(&held) {
+        return Err(anyhow!("The downloaded file changed."));
+    }
+    let mut bytes = Vec::new();
+    Read::by_ref(&mut held).take(MAX_INSTALLER + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_INSTALLER {
+        return Err(anyhow!("The downloaded file is too large."));
+    }
+    check(&bytes)?;
+    Ok(held)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn a_refusal_releases_the_lock_and_checks_the_original_file() -> Result<()> {
+    use std::io::Write;
+    let mut item = crate::backup::Staged::reserve(&std::env::temp_dir(), "sample")?;
+    item.owner.write_all(b"test")?;
+    let refused = hold_download(&mut item, |bytes| {
+        assert_eq!(bytes, b"test");
+        Err(anyhow!("refused"))
+    });
+    assert_eq!(refused.unwrap_err().to_string(), "refused");
+    let reopened = std::fs::File::options().write(true).open(&item.path)?;
+    assert!(item.owns(&reopened));
     Ok(())
 }
 
