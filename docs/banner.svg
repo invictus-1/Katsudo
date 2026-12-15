@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 292" width="1280" height="292" role="img" aria-labelledby="title desc">
+  <title id="title">活動 Katsudō</title>
+  <desc id="desc">A timeline of a day on your PC, under a striped sunset.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#0e0929"/><stop offset=".63" stop-color="#261145"/><stop offset="1" stop-color="#0b0b28"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ec598a" stop-opacity=".66"/><stop offset="1" stop-color="#8f338b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff1b3"/><stop offset=".44" stop-color="#ffaf51"/><stop offset="1" stop-color="#ff529a"/>
+    </linearGradient>
+    <clipPath id="stripes"><path d="M890 0h258v89H890zM890 94h258v17H890zM890 119h258v13H890zM890 142h258v9H890zM890 163h258v7H890z"/></clipPath>
+  </defs>
+  <rect width="1280" height="292" fill="url(#sky)"/>
+  <ellipse cx="1010" cy="169" rx="381" ry="245" fill="url(#glow)"/>
+  <circle cx="1010" cy="138" r="101" fill="url(#sun)" clip-path="url(#stripes)"/>
+  <path d="m622 180 118-44 45 15 65-28 105 54 74 2 110-64 47 20 94-49v206H622" fill="#151036"/>
+  <path d="m622 180 118-44 45 15 65-28 105 54 74 2 110-64 47 20 94-49" stroke="#db77cd" fill="none" stroke-width="2"/>
+  <path d="M600 181h680M600 195h680M600 217h680M600 248h680M600 290h680M1010 181 360 292m650-111L620 292m390-111L816 292m194-111v111m0-111 196 111m-196-111 397 111m-397-111 648 111" stroke="#8452b9" opacity=".55" fill="none"/>
+  <g stroke-linecap="round" stroke-width="10">
+    <path d="M652 198h118m18 0h34m124 0h56m41 0h148" stroke="#ffba65"/>
+    <path d="M715 221h78m124 0h103m125 0h72" stroke="#55e5ed"/>
+    <path d="M680 244h25m100 0h102m105 0h63m29 0h28" stroke="#ff72ba"/>
+  </g>
+  <path d="M991 178v83" stroke="#ffeabb" stroke-width="2"/>
+  <circle cx="991" cy="179" r="5" fill="#ffeabb"/>
+  <text x="62" y="106" font-family="Yu Mincho, Noto Serif CJK JP, serif" font-size="72" font-weight="bold" fill="#ffcb79">活動</text>
+  <text x="61" y="199" font-family="Segoe UI, sans-serif" font-size="94" font-weight="700" fill="#fff6ee">Katsudō</text>
+  <text x="66" y="250" font-family="Segoe UI, sans-serif" font-size="30" fill="#a8eff6">See where your day went.</text>
+</svg>

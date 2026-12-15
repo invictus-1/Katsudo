@@ -1,6 +1,10 @@
+![Katsudō · See where your day went](docs/banner.svg)
+
 # 活動 Katsudō
 
 **Your PC, your data.** A local-first activity tracker for Windows that combines a ManicTime-style timeline (apps, windows, away time) with WhatPulse-style input stats (every key, click, scroll and byte), in sixteen eras from woodblock print to starship. Built for people who type a lot, game a lot, or just want to know where their days go, without anyone else ever knowing.
+
+[Install on Windows](#install) · [Build from source](#build)
 
 ![Today in the 1986 Synthwave era](docs/screenshots/today-synthwave.png)
 
@@ -11,7 +15,7 @@
 ## 🔒 Nothing leaves your PC
 
 - **No account, no cloud, no telemetry, no analytics.** The one thing Katsudō does by itself is ask GitHub, once a day, which version is newest, so it can tell you when an update is out. Nothing about you or your data goes with the question, nothing installs unless you say so, and one switch in Settings turns it off.
-- **Counts, never content.** It records *how many* times each key was pressed, never what you typed or in what order.
+- **Counts, never content.** It records *how many* times each key was pressed, never what you typed or in what order. Window titles can include document names, sites and private browsing tabs. Turn off title tracking in Settings if you don't want those saved.
 - **One file you own:** everything is a single SQLite database in `%APPDATA%\app.katsudo.desktop\katsudo.db`. Copy it, back it up, open it in any SQLite tool, delete it.
 - **Verified backups, automatically:** a checked snapshot every day (14 daily and 8 weekly kept), plus safety snapshots before every import and restore. Restore in two clicks.
 - **Everything else that touches the internet happens only when you ask:** importing your WhatPulse account calls whatpulse.org with the API key you paste in, which is used for that import and never saved. Installing an update downloads it from GitHub, and installers are signed and checked before they run. The optional OBS overlay listens on `127.0.0.1` only, refuses requests from any other site, and is only ever sent the keys you choose to show.
@@ -20,13 +24,13 @@
 
 ## Several PCs, one history
 
-A work laptop, a gaming rig, a server: export a PC's history and import it on another, or point every PC at one **sync folder** (OneDrive, Dropbox, a NAS, a USB stick). Each PC writes its own file there and brings in the others every few hours. Their keys, clicks and network add up; time spent on two at once counts once. Katsudō itself still sends nothing anywhere: your sync tool carries the files.
+A work laptop, a gaming rig, a server: export a PC's history and import it on another, or point every PC at one **sync folder** (OneDrive, Dropbox, a NAS, a USB stick). Each PC writes its own file there and brings in the others every few hours. Their keys, clicks and network add up; time spent on two at once counts once. Katsudō itself still sends nothing anywhere: your sync tool carries the files. Anyone who can read that folder can read the history in them.
 
 ## Leave ManicTime and WhatPulse behind
 
 Katsudō imports your whole history from both, then you can uninstall them:
 
-- **ManicTime:** your entire timeline, apps, documents and sites, straight from its database (read-only, never modified). Millions of segments in under a minute.
+- **ManicTime:** your entire timeline, apps, documents and sites, straight from its database (read-only, never modified).
 - **WhatPulse:** the local database (per-key counts, per-app input, network, uptime, three months of click positions) **and your whole online account**: every computer you ever pulsed from, archived PCs included. Lifetime totals WhatPulse no longer keeps per pulse still count toward your all-time numbers.
 
 Each import shows what it found first, backs up Katsudō, runs in one transaction (cancel leaves nothing behind), and can be re-run safely.
@@ -73,7 +77,7 @@ Rust and Tauri, using the WebView already built into Windows instead of shipping
 
 ## Install
 
-**[Download the latest Katsudo-Setup.exe](https://github.com/invictus-1/katsudo/releases/latest)** (Windows 10 and 11, about 9 MB), or build it yourself (below). It installs per user (no admin prompt), can start with Windows, upgrades in place without losing a count, and uninstalls cleanly (your data stays unless you choose otherwise). If your PC is missing WebView2, Setup offers to get it from Microsoft. It isn't code-signed yet, so SmartScreen will warn the first time (More info → Run anyway).
+**[Download the latest Katsudo-Setup.exe](https://github.com/invictus-1/katsudo/releases/latest)** (Windows 10 and 11, about 9 MB), or build it yourself (below). It installs per user (no admin prompt), can start with Windows, and upgrades in place without losing a count. Uninstall keeps your history unless you choose to remove it. If your PC is missing WebView2, Setup offers to get it from Microsoft. It isn't code-signed yet, so SmartScreen will warn the first time (More info → Run anyway).
 
 ### Try it with demo data
 
@@ -91,7 +95,7 @@ Katsudō is one of the apps in the 生活 Suite. [**Seikatsu**](https://github.c
 
 ## Build
 
-Prerequisites: Node 18+, Rust (stable, MSVC) and the Visual Studio C++ build tools. WebView2 ships with Windows 10 and 11.
+Prerequisites: Node 20.19 or a supported version from 22.12 onwards, Rust (stable, MSVC) and the Visual Studio C++ build tools. WebView2 ships with Windows 10 and 11.
 
 ```bash
 npm install
