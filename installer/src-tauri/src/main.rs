@@ -169,25 +169,71 @@ fn an_unknown_token_keeps_the_stricter_removal_checks() {
     assert!(!removal_needs_guards(Some(false)));
 }
 
-/// Every folder from `dir` down to `file` is a real one, not a link to somewhere else.
-fn no_links(dir: &Path, file: &Path) -> bool {
-    file.ancestors().skip(1).take_while(|d| d.starts_with(dir)).all(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir()))
+/// Only use ordinary drive paths with no parent or alias components.
+/// Check every existing ancestor, including the ones above the app directory.
+fn direct(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use std::path::{Component, Prefix};
+    if !path.is_absolute() || !matches!(path.components().next(),
+        Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))) {
+        return false;
+    }
+    if path.to_string_lossy().split(['/', '\\']).skip(1)
+        .any(|s| s.ends_with([' ', '.']) || s.contains(':')) {
+        return false;
+    }
+    path.ancestors().all(|p| match std::fs::symlink_metadata(p) {
+        Ok(m) => m.file_attributes() & 0x400 == 0 && (p == path || m.is_dir()),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    })
 }
 
-/// Removes the list of problems from Katsudō's data folder: its own three files and the folder, never whatever else
-/// is there. Run as administrator it doesn't go through a link, which anyone could have put there to lead it to a
-/// folder that isn't theirs. Without those rights a link is one the person made, to keep the folder on another drive.
-/// A `Problems` that is itself a link is never gone through: Katsudō writes nothing behind one, so only the link goes.
-/// Says whether the list is gone.
+fn no_links(dir: &Path, file: &Path) -> bool {
+    file.starts_with(dir) && file.parent().is_some_and(direct)
+}
+
+fn installed_at(dir: &Path) -> bool {
+    dir.file_name().is_some() && direct(dir) &&
+        reg::get(uninstall_key(), "InstallLocation").is_some_and(|s| Path::new(&s) == dir)
+}
+
+#[test]
+fn refuse_parent_components_and_virtual_destinations() {
+    assert!(!direct(Path::new(r"X:\Sample\..\Folder")));
+    assert!(!direct(Path::new(r"X:\Folder.\file")));
+    assert!(!direct(Path::new(r"X:\Folder\file:stream")));
+    assert!(!direct(Path::new(r"folder\file")));
+    assert!(!direct(Path::new(r"\\example\share\file")));
+}
+
+/// Publish a complete new file. Writing through an existing name could
+/// change another file linked to it, including an old staging file.
+fn put_file(path: &Path, mut input: impl std::io::Read) -> anyhow::Result<()> {
+    if !direct(path) { anyhow::bail!("Choose a folder without links."); }
+    let parent = path.parent().context("Missing install folder")?;
+    let tick = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+    let tmp = parent.join(format!("katsudo-{}-{tick}.new", std::process::id()));
+    let mut out = std::fs::File::create_new(&tmp)?;
+    std::io::copy(&mut input, &mut out)?;
+    out.sync_all()?;
+    drop(out);
+    std::fs::rename(tmp, path)?;
+    Ok(())
+}
+
+/// Never follow a redirected data folder, regardless of the account.
+/// A link at Problems itself can be removed without touching the target.
 fn forget_problems(data: &Path, admin: bool) -> bool {
     const FILES: [&str; 3] = ["problems.txt", "problems.tmp", "open.txt"];
     let dir = data.join("Problems");
-    let gone = || FILES.iter().all(|f| std::fs::symlink_metadata(dir.join(f)).is_err());
-    if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_symlink()) && (!admin || no_links(data, &dir)) {
+    if !no_links(data, &dir) { return false; }
+    let gone = || FILES.iter().all(|f| std::fs::symlink_metadata(dir.join(f))
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound));
+    if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_symlink()) {
         return std::fs::remove_dir(&dir).or_else(|_| std::fs::remove_file(&dir)).is_ok();
     }
-    if admin && !no_links(data, &dir.join(FILES[0])) {
-        return gone();
+    if !direct(&dir) || (admin && FILES.iter().any(|f| !direct(&dir.join(f)))) {
+        return false;
     }
     // Another program may be reading one of them, so this is tried for a moment.
     for wait in [0, 250, 250, 500] {
@@ -226,7 +272,7 @@ fn check_dir(dir: &str) -> anyhow::Result<PathBuf> {
     let d = dir.trim().trim_matches('"');
     let p = PathBuf::from(d);
     let bad = d.chars().skip(2).any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*' | ':')) || d.starts_with("::");
-    if d.is_empty() || !p.is_absolute() || bad {
+    if d.is_empty() || p.file_name().is_none() || !direct(&p) || bad {
         anyhow::bail!("Katsudō can't be installed in \"{d}\". Pick a normal folder on a drive, for example {}.", default_dir().display());
     }
     Ok(p)
@@ -515,33 +561,32 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let exe = dir.join(APP_EXE);
     let bytes = miniz_oxide::inflate::decompress_to_vec(PAYLOAD).map_err(|e| anyhow::anyhow!("the installer is damaged: {e:?}"))?;
-    let tmp = dir.join("katsudo.exe.new");
-    std::fs::write(&tmp, &bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, &exe).with_context(|| format!("replacing {} (is an old Katsudō still running?)", exe.display()))?;
+    put_file(&exe, &bytes[..]).with_context(|| format!("replacing {} (is an old Katsudō still running?)", exe.display()))?;
     emit(app, 0.45, "katsudo.exe written", "");
 
     let me = std::env::current_exe()?;
     let uninstaller = dir.join(UNINSTALL_EXE);
     if me != uninstaller {
-        std::fs::copy(&me, &uninstaller).with_context(|| format!("writing {}", uninstaller.display()))?;
+        put_file(&uninstaller, std::fs::File::open(&me)?).with_context(|| format!("writing {}", uninstaller.display()))?;
     }
     emit(app, 0.55, "uninstall.exe written", "");
     let licences = dir.join("licences");
+    if !direct(&licences) { anyhow::bail!("The licence folder is redirected."); }
     std::fs::create_dir_all(&licences).with_context(|| format!("creating {}", licences.display()))?;
     for (name, packed) in LICENCES {
         let text = miniz_oxide::inflate::decompress_to_vec(packed).map_err(|e| anyhow::anyhow!("the installer is damaged: {e:?}"))?;
-        std::fs::write(licences.join(name), text).with_context(|| format!("writing {name}"))?;
+        put_file(&licences.join(name), &text[..]).with_context(|| format!("writing {name}"))?;
     }
 
-    for old in shortcut_paths() {
+    for old in shortcut_paths().into_iter().filter(|p| direct(p)) {
         let _ = std::fs::remove_file(old);
     }
-    if let Some(programs) = programs_dir() {
+    if let Some(programs) = programs_dir().filter(|d| direct(&d.join("Katsudō.lnk"))) {
         shortcut(&programs.join("Katsudō.lnk"), &exe, "Katsudō activity tracker").with_context(|| format!("adding the Start menu shortcut in {}", programs.display()))?;
         emit(app, 0.65, "start menu shortcut added", "");
     }
     if o.desktop {
-        if let Some(desktop) = desktop_dir() {
+        if let Some(desktop) = desktop_dir().filter(|d| direct(&d.join("Katsudō.lnk"))) {
             shortcut(&desktop.join("Katsudō.lnk"), &exe, "Katsudō activity tracker").with_context(|| format!("adding the desktop shortcut in {}", desktop.display()))?;
             emit(app, 0.7, "desktop shortcut added", "");
         }
@@ -589,6 +634,7 @@ fn quiet_update(launch: &Launch) -> Option<i32> {
     let now = look(launch);
     now.existing_version.as_ref()?;
     let dir = PathBuf::from(&now.dir);
+    if !installed_at(&dir) || !direct(&dir.join(APP_EXE)) { return Some(1); }
     let exe = dir.join(APP_EXE);
     let was = running(&exe);
     let open = was.iter().any(|&pid| has_window(pid));
@@ -647,7 +693,10 @@ fn set_counter(app: Option<&AppHandle>, on: bool) -> &'static str {
 
 #[tauri::command]
 fn launch_app(app: AppHandle, dir: String) {
-    let _ = quietly(|| app_command(&PathBuf::from(dir).join(APP_EXE)).spawn());
+    let dir = PathBuf::from(dir);
+    if installed_at(&dir) && direct(&dir.join(APP_EXE)) {
+        let _ = quietly(|| app_command(&dir.join(APP_EXE)).spawn());
+    }
     app.exit(0);
 }
 
@@ -668,14 +717,14 @@ async fn uninstall(app: AppHandle, remove_data: bool) -> Result<String, String> 
 /// Removes Katsudō. The answer is what had to stay, to tell you at the end, or nothing.
 fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<String> {
     let (admin, data, mut left) = (admin(), data_dirs(), String::new());
-    // Before anything is gone: as administrator nothing behind a link is deleted, and what stays would have no uninstaller.
-    if admin && dir.exists() && !no_links(dir, &dir.join(APP_EXE)) {
-        anyhow::bail!("{} is only a link to another folder, and with administrator rights nothing behind a link is deleted. Start this without those rights, or delete that folder yourself.", dir.display());
+    if !installed_at(dir) || !direct(&dir.join(APP_EXE)) || !direct(&dir.join(UNINSTALL_EXE))
+        || !dir.join(UNINSTALL_EXE).is_file() || data.iter().any(|p| !p.parent().is_some_and(direct)) {
+        anyhow::bail!("The registered installation or data folder couldn't be confirmed. Nothing was removed.");
     }
     stop_app(app, dir, 0.1);
     // The list of problems is no history worth keeping, and nothing would empty it any more.
     let forgotten = data.iter().all(|d| forget_problems(d, admin));
-    for lnk in shortcut_paths() {
+    for lnk in shortcut_paths().into_iter().filter(|p| direct(p)) {
         if std::fs::remove_file(&lnk).is_ok() {
             emit(app, 0.3, "removed", lnk.file_name().unwrap_or_default().to_string_lossy());
         }
@@ -696,7 +745,7 @@ fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyho
     }
     let licences = dir.join("licences");
     for (name, _) in LICENCES {
-        if !admin || no_links(dir, &licences.join(name)) {
+        if no_links(dir, &licences.join(name)) {
             let _ = std::fs::remove_file(licences.join(name));
         }
     }
@@ -759,9 +808,11 @@ fn relaunch_from_temp(dir: &Path) -> bool {
         Err(_) => return false,
     };
     let temp = std::env::temp_dir().join(format!("katsudo-uninstall-{}.exe", std::process::id()));
-    if std::fs::copy(&me, &temp).is_err() {
-        return false;
-    }
+    if !direct(&temp) { return false; }
+    let Ok(mut output) = std::fs::File::create_new(&temp) else { return false };
+    let Ok(mut source) = std::fs::File::open(&me) else { return false };
+    if std::io::copy(&mut source, &mut output).is_err() || output.sync_all().is_err() { return false; }
+    drop(output);
     let mut args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--uninstall").collect();
     args.extend(["--uninstall".into(), "--from-temp".into(), "--dir".into(), dir.to_string_lossy().into_owned()]);
     quietly(|| std::process::Command::new(&temp).args(args).spawn()).is_ok()
@@ -879,9 +930,9 @@ mod tests {
         assert!(fs::symlink_metadata(&data).unwrap().is_symlink());
         assert!(!forget_problems(&data, true), "it says the list is still there");
         assert!(other.join("Problems/problems.txt").exists());
-        // The person's own rights: the list goes, and nothing else.
-        assert!(forget_problems(&data, false));
-        assert!(!other.join("Problems/problems.txt").exists() && other.join("Problems/theirs.txt").exists());
+        // Ordinary removal must not touch a redirected data folder either.
+        assert!(!forget_problems(&data, false));
+        assert!(other.join("Problems/problems.txt").exists() && other.join("Problems/theirs.txt").exists());
         // Not keeping the settings takes the link away, not what it leads to.
         fs::remove_dir_all(&data).unwrap();
         assert!(fs::symlink_metadata(&data).is_err() && other.join("Problems/theirs.txt").exists());
