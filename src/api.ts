@@ -204,6 +204,8 @@ export interface Undated {
 export interface Settings {
   idle_minutes: number;
   track_titles: boolean;
+  skip_private: boolean;
+  private_seconds: number;
   track_input: boolean;
   /** Calls (mic or camera in use) and videos count as present. */
   presence_aware: boolean;

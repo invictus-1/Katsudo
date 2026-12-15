@@ -192,13 +192,19 @@ impl Reader {
             seen.skip |= !count && typed > 0;
             if heaps != std::mem::replace(&mut seen.heaps, heaps) {
                 let keys: Vec<_> = (0..KEYS).map(|i| (i as u32, step(&mut seen.per_key[i], &app.per_key[i]))).filter(|k| k.1 > 0).collect();
-                if !std::mem::take(&mut seen.skip) {
+                // A hidden interval can finish one batch and start a second.
+                // Discard the new partial batch too when it is published later.
+                let skip = std::mem::take(&mut seen.skip);
+                if !count {
+                    seen.skip = seen.keys != seen.per_key.iter().fold(0u32, |a, n| a.wrapping_add(*n));
+                }
+                if count && !skip {
                     let path: Vec<u16> = app.path.iter().map(|c| c.load(Relaxed) as u16).take_while(|c| *c != 0).collect();
                     news.heaps.push((String::from_utf16_lossy(&path), keys));
                 }
             }
         }
-        if squares {
+        if squares || !count {
             for (i, (seen, cell)) in self.cells.iter_mut().zip(&b.cells).enumerate() {
                 let (clicks, moves) = (step(&mut seen.0, &cell.clicks), step(&mut seen.1, &cell.moves));
                 if clicks | moves != 0 {
@@ -521,6 +527,31 @@ mod tests {
         (10..HEAP).for_each(|_| w.key(&b, game, 0x44, 210));
         let n = r.look(&b, true, true);
         assert_eq!((n.keys, n.heaps.len()), (HEAP - 10, 0));
+    }
+
+    #[test]
+    fn private_tail_of_a_second_heap_is_not_published() {
+        let (b, mut w) = (board(), Writer::new());
+        let mut r = Reader::new(&b);
+        let app = w.app(&b, "browser", 0).unwrap();
+        (0..HEAP).for_each(|_| w.key(&b, app, 0x41, 100));
+        w.key(&b, app, 0x42, 101);
+        assert!(r.look(&b, false, false).heaps.is_empty());
+        (1..HEAP).for_each(|_| w.key(&b, app, 0x43, 200));
+        assert!(r.look(&b, true, false).heaps.is_empty());
+        (0..HEAP).for_each(|_| w.key(&b, app, 0x44, 300));
+        assert_eq!(r.look(&b, true, false).heaps.len(), 1);
+    }
+
+    #[test]
+    fn hidden_mouse_cells_cannot_surface_after_counting_resumes() {
+        let (b, mut w) = (board(), Writer::new());
+        let mut r = Reader::new(&b);
+        w.click(&b, 50, 50);
+        let hidden = r.look(&b, false, false);
+        assert_eq!((hidden.clicks, hidden.cells.len()), (0, 0));
+        let visible = r.look(&b, true, true);
+        assert_eq!((visible.clicks, visible.cells.len()), (0, 0));
     }
 
     #[test]

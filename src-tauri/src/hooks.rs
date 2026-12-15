@@ -272,6 +272,12 @@ mod imp {
     static COUNT_INJECTED: AtomicBool = AtomicBool::new(false);
     static LAST_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 
+    pub fn reset_mouse_origin() {
+        if let Ok(mut previous) = LAST_POS.lock() {
+            *previous = None;
+        }
+    }
+
     fn with_cell(at: (i32, i32), f: impl FnOnce(&mut CellCounts)) {
         if let Ok(mut c) = counts().lock() {
             f(c.per_cell.entry(at).or_default());
@@ -506,7 +512,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{renew, selftest, selftest_held, selftest_renew, start, start_with, stop};
+pub use imp::{renew, reset_mouse_origin, selftest, selftest_held, selftest_renew, start, start_with, stop};
 
 #[cfg(not(windows))]
 pub fn start() {}

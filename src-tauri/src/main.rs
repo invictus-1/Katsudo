@@ -520,6 +520,8 @@ fn set_paused(state: State<AppState>, minutes: Option<i64>) {
 struct Settings {
     idle_minutes: u64,
     track_titles: bool,
+    skip_private: bool,
+    private_seconds: i64,
     track_input: bool,
     presence_aware: bool,
     update_auto: bool,
@@ -551,6 +553,8 @@ fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
     Ok(Settings {
         idle_minutes: db::get_setting(&conn, "idle_minutes").and_then(|v| v.parse().ok()).unwrap_or(5),
         track_titles: db::get_bool(&conn, "track_titles", true),
+        skip_private: tracker::skip_private(&conn),
+        private_seconds: tracker::private_total(&conn),
         track_input: db::get_bool(&conn, "track_input", true),
         presence_aware: db::get_bool(&conn, "presence_aware", true),
         update_auto: update_auto(&conn),
@@ -577,6 +581,7 @@ fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
 fn save_tracking(conn: &Connection, c: &tracker::Control, key: &str, value: &str) -> anyhow::Result<()> {
     let flag = match key {
         "track_titles" => &c.track_titles,
+        "skip_private" => &c.skip_private,
         "track_input" => &c.track_input,
         _ => anyhow::bail!("Unknown recording preference."),
     };
@@ -593,6 +598,8 @@ fn a_refused_change_cannot_silently_turn_recording_on() -> anyhow::Result<()> {
     let control = tracker::Control::from_settings(&conn);
     save_tracking(&conn, &control, "track_titles", "false")?;
     conn.execute_batch("PRAGMA query_only = ON;")?;
+    assert!(save_tracking(&conn, &control, "skip_private", "false").is_err());
+    assert!(control.skip_private.load(Ordering::SeqCst));
     assert!(save_tracking(&conn, &control, "track_titles", "true").is_err());
     assert!(!control.track_titles.load(Ordering::SeqCst));
     assert!(!db::get_bool(&conn, "track_titles", true));
@@ -607,7 +614,7 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
             let m: u64 = value.parse().map_err(err)?;
             c.idle_threshold_secs.store(m.clamp(1, 60) * 60, Ordering::Relaxed);
         }
-        "track_titles" | "track_input" => {
+        "track_titles" | "track_input" | "skip_private" => {
             let conn = state.0.write.lock().map_err(err)?;
             return save_tracking(&conn, c, &key, &value).inspect_err(|e| trouble::failed_db(Problem::Save, e)).map_err(err);
         }
@@ -1294,6 +1301,7 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<O
         let fresh = tracker::Control::from_settings(&conn);
         s.control.idle_threshold_secs.store(fresh.idle_threshold_secs.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.track_titles.store(fresh.track_titles.load(Ordering::Relaxed), Ordering::Relaxed);
+        s.control.skip_private.store(fresh.skip_private.load(Ordering::SeqCst), Ordering::SeqCst);
         s.control.track_input.store(fresh.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.presence_aware.store(fresh.presence_aware.load(Ordering::Relaxed), Ordering::Relaxed);
         drop(conn);
@@ -1736,7 +1744,7 @@ fn go_back(path: &std::path::Path, data_dir: &std::path::Path, why: Problem, wha
     let gone = backup::missing(path);
     let stays = if gone { "" } else { " The old file isn't deleted. It stays in the same folder under another name." };
     let end = if win::ask(&format!(
-        "Katsudō's database {what}, so Katsudō can't start with it.\n\nThere is a good backup from {taken}. What was counted after that isn't in it, and your settings go back to that time too.\n\nGo back to that backup?{stays}"
+        "Katsudō's database {what}, so Katsudō can't start with it.\n\nThere is a good backup from {taken}. What was counted after that isn't in it, and your settings go back too, including window titles, private browsing and the sync folder.\n\nGo back to that backup?{stays}"
     )) {
         let Err(e) = backup::replace_damaged(path, data_dir, &file) else { return true };
         trouble::failed(Problem::Restore, &e);
@@ -2060,6 +2068,9 @@ fn main() {
             rhythm::load_marks(&read.lock().unwrap());
             overlay::load(&read.lock().unwrap());
             if !demo {
+                if control.skip_private.load(Ordering::SeqCst) {
+                    hooks::ENABLED.store(false, Ordering::SeqCst);
+                }
                 hooks::start();
                 hooks::start_kps_sampler();
                 // Started as administrator, Katsudō sees it all itself.

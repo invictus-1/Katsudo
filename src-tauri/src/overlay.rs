@@ -321,7 +321,7 @@ fn events(mut s: TcpStream) -> std::io::Result<()> {
         );
         for (i, vk) in vks.iter().enumerate() {
             let i = if i > 0 { "," } else { "" };
-            let down = hooks::HELD[*vk as usize].load(Ordering::Relaxed) as u8;
+            let down = (hooks::ENABLED.load(Ordering::SeqCst) && hooks::HELD[*vk as usize].load(Ordering::Relaxed)) as u8;
             let _ = write!(frame, "{i}[{down},{}]", hooks::PRESSES[*vk as usize].load(Ordering::Relaxed));
         }
         frame.push_str("]}\n\n");

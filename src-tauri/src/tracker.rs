@@ -43,6 +43,7 @@ pub struct Control {
     pub paused_until: AtomicI64,
     pub idle_threshold_secs: AtomicU64,
     pub track_titles: AtomicBool,
+    pub skip_private: AtomicBool,
     pub track_input: AtomicBool,
     /// A call (microphone or camera in use) or a video keeps you present while you don't type.
     pub presence_aware: AtomicBool,
@@ -61,6 +62,7 @@ impl Control {
             paused_until: AtomicI64::new(0),
             idle_threshold_secs: AtomicU64::new(idle_min * 60),
             track_titles: AtomicBool::new(db::get_bool(conn, "track_titles", true)),
+            skip_private: AtomicBool::new(skip_private(conn)),
             track_input: AtomicBool::new(db::get_bool(conn, "track_input", true)),
             presence_aware: AtomicBool::new(db::get_bool(conn, "presence_aware", true)),
             live: Mutex::new(Live::default()),
@@ -77,6 +79,7 @@ impl Control {
 
 #[derive(Default)]
 struct Pending {
+    private_seconds: i64,
     segs: Vec<Seg>,
     counts: hooks::Counts,
     net: HashMap<(String, i64), (u64, u64)>,
@@ -103,9 +106,82 @@ struct State {
     title_ids: HashMap<String, i64>,
     pending: Pending,
     last_net: win::NetTotals,
+    private_active: bool,
+    skip_network_sample: bool,
+}
+
+pub fn skip_private(conn: &Connection) -> bool {
+    db::get_setting(conn, "skip_private").as_deref() != Some("false")
+}
+
+pub fn private_total(conn: &Connection) -> i64 {
+    conn.query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key='private_seconds'", [], |r| r.get::<_, i64>(0))
+        .unwrap_or(0).max(0)
+}
+
+fn browser(key: &str) -> bool {
+    matches!(key, "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" |
+        "opera.exe" | "vivaldi.exe" | "chromium.exe" | "librewolf.exe" |
+        "waterfox.exe" | "floorp.exe" | "zen.exe" | "tor.exe" | "duckduckgo.exe")
+}
+
+fn private_caption(key: &str, title: &str) -> bool {
+    if !browser(key) {
+        return false;
+    }
+    // A browser caption can omit the mode or be cut short by GetWindowTextW.
+    // If all 511 code units were used, the part with the mode may be missing.
+    if title.trim().is_empty() || title.encode_utf16().count() >= 511 {
+        return true;
+    }
+    let lower = title.to_lowercase();
+    ["inprivate", "incognito", "private browsing", "private window", "(private)",
+        "private mode", "navigation privée", "privates fenster", "privater modus",
+        "navegación privada", "ventana privada", "navegação privada", "janela privativa",
+        "navigazione privata", "シークレット", "プライベート", "隐私浏览", "无痕", "私密瀏覽",
+        "시크릿", "приватное окно", "инкогнито"]
+        .iter().any(|marker| lower.contains(marker))
+}
+
+#[test]
+fn only_browsers_and_marked_or_incomplete_captions() {
+    for (exe, caption) in [
+        ("msedge.exe", "Example – InPrivate"),
+        ("chrome.exe", "Example - Google Chrome (INCOGNITO)"),
+        ("firefox.exe", "Sample — Private Browsing"),
+        ("brave.exe", "Example · Private Window"),
+        ("firefox.exe", "Example (プライベートブラウジング)"),
+        ("vivaldi.exe", "Sample - Privates Fenster"),
+        ("librewolf.exe", "Sample — Navigation privée"),
+        ("chromium.exe", ""),
+    ] {
+        assert!(private_caption(exe, caption));
+    }
+    assert!(private_caption("chrome.exe", &"x".repeat(511)));
+    assert!(private_caption("chrome.exe", &"🔹".repeat(256)));
+    assert!(!private_caption("chrome.exe", "Garden — Google Chrome"));
+    assert!(!private_caption("editor.exe", "Notes about private browsing"));
+    assert!(!private_caption("studio.exe", ""));
+}
+
+fn skip_window(enabled: bool, fg: Option<&win::Foreground>) -> bool {
+    enabled && fg.is_some_and(|f| private_caption(&db::app_key_from_path(&f.exe_path), &f.title))
 }
 
 impl State {
+    // Charge only the elapsed time since the last active private sample.
+    // No timestamps, app ids, places or captions go into this counter.
+    fn private_tick(&mut self, now: i64, gap: i64, private: bool, active: bool) {
+        if self.private_active && (1..=5).contains(&gap) {
+            self.pending.private_seconds += gap;
+        }
+        if private {
+            self.close_all(now);
+            self.skip_network_sample = true;
+        }
+        self.private_active = private && active;
+    }
+
     fn close(&mut self, which: i64, at: i64) {
         let slot = match which {
             LANE_ACTIVITY => &mut self.activity,
@@ -291,7 +367,14 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         if !paused && control.paused_until.load(Ordering::Relaxed) != 0 {
             control.paused_until.store(0, Ordering::Relaxed);
         }
-        hooks::ENABLED.store(!paused && control.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
+        let skip = control.skip_private.load(Ordering::SeqCst);
+        let fg = if !paused && skip { win::foreground() } else { None };
+        let private = skip_window(skip, fg.as_ref());
+        let count = !paused && !private && control.track_input.load(Ordering::Relaxed);
+        if !count {
+            hooks::ENABLED.store(false, Ordering::SeqCst);
+            hooks::CURRENT_APP.store(0, Ordering::SeqCst);
+        }
 
         // Windows quietly drops a hook that once answered too slowly: set them again.
         if win::last_input().is_some_and(|at| watch.tick(at, hooks::SEEN_KEYS.load(Ordering::Relaxed), hooks::SEEN_MOUSE.load(Ordering::Relaxed))) {
@@ -311,11 +394,17 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         let mut title_text = None;
         let mut active = false;
         let mut game = 0i64;
-        if paused {
+        let idle = if paused { 0 } else { win::idle_secs() };
+        let threshold = control.idle_threshold_secs.load(Ordering::Relaxed);
+        let was_private = st.private_active;
+        st.private_tick(now, gap, private, idle < threshold);
+        if paused || private {
             st.close_all(now);
+            st.skip_network_sample = true;
+            presence = false;
+            presence_checked = 0;
+            present_until = now;
         } else {
-            let idle = win::idle_secs();
-            let threshold = control.idle_threshold_secs.load(Ordering::Relaxed);
             // Past the away threshold, a call or a video still counts as being here. Only
             // checked then, every few seconds.
             if idle >= threshold && control.presence_aware.load(Ordering::Relaxed) {
@@ -332,7 +421,7 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             active = idle < threshold || presence;
             if active {
                 st.ensure(LANE_ACTIVITY, 1, None, now);
-                match win::foreground() {
+                match if skip { fg } else { win::foreground() } {
                     Some(fg) => {
                         let key = db::app_key_from_path(&fg.exe_path);
                         if let Some((app_id, name)) = resolve_app(&write, &control, &mut st, &key, &fg.exe_path) {
@@ -387,10 +476,18 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             let cut_at = if active && idle < threshold { now - idle as i64 } else { now };
             st.cut_long(now, cut_at);
             let (day, hour) = db::local_day_hour(now);
-            *st.pending.uptime.entry((day, hour)).or_default() += gap.clamp(0, 5) * 1000;
+            if !was_private {
+                *st.pending.uptime.entry((day, hour)).or_default() += gap.clamp(0, 5) * 1000;
+            }
         }
 
         crate::rhythm::IN_GAME.store(game, Ordering::Relaxed);
+        if count && !hooks::ENABLED.load(Ordering::SeqCst) {
+            // Drain any last delayed input with counting still disabled.
+            crate::counter::pump();
+            hooks::reset_mouse_origin();
+            hooks::ENABLED.store(true, Ordering::SeqCst);
+        }
         if let Ok(mut live) = control.live.lock() {
             live.open = [st.activity, st.app, st.doc]
                 .into_iter()
@@ -411,9 +508,12 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             last_flush = now;
             st.pending.counts.merge(hooks::take());
             if let Some(totals) = win::net_totals() {
-                let (down, up) = net_since(&mut st.last_net, totals);
-                // Paused means nothing is recorded, network use included.
-                if !paused {
+                if st.skip_network_sample {
+                    // A delta spanning a hidden window cannot safely be split.
+                    st.last_net = totals;
+                    st.skip_network_sample = paused || private;
+                } else {
+                    let (down, up) = net_since(&mut st.last_net, totals);
                     let e = st.pending.net.entry(db::local_day_hour(now)).or_default();
                     e.0 += down;
                     e.1 += up;
@@ -495,6 +595,13 @@ fn resolve_title(write: &Mutex<Connection>, control: &Control, st: &mut State, t
 
 fn flush(conn: &Connection, p: &Pending, now: i64) -> anyhow::Result<()> {
     let tx = conn.unchecked_transaction()?;
+    if p.private_seconds > 0 {
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES ('private_seconds', ?1)
+             ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(0, CAST(meta.value AS INTEGER)) + CAST(excluded.value AS INTEGER) AS TEXT)",
+            [p.private_seconds.to_string()],
+        )?;
+    }
     {
         let mut seg = tx.prepare_cached(
             "INSERT INTO segment (lane, start, end, ref, app_id, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -653,6 +760,50 @@ mod tests {
         st.renumber(&conn, &control).unwrap();
         assert!(st.pending.segs.is_empty() && st.title_ids.is_empty() && st.app.is_some());
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM title", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn private_time_has_only_one_aggregate_and_no_history() -> anyhow::Result<()> {
+        let c = Connection::open_in_memory()?;
+        db::migrate(&c)?;
+        let fg = win::Foreground { exe_path: "msedge.exe".into(), title: "Sample document - InPrivate".into() };
+        assert!(skip_window(skip_private(&c), Some(&fg)));
+        let mut st = State::default();
+        for t in 100..=105 {
+            st.private_tick(t, 1, true, true);
+        }
+        st.private_tick(106, 1, false, false);
+        assert!(st.skip_network_sample);
+        assert!(st.unsaved().next().is_none());
+        flush(&c, &st.pending, 106)?;
+        assert_eq!(private_total(&c), 6);
+        let more = Pending { private_seconds: 3, ..Pending::default() };
+        flush(&c, &more, 109)?;
+        assert_eq!(private_total(&c), 9);
+        for table in ["app", "title", "segment", "input_hour", "key_day", "key_app_day", "mouse_cell", "rhythm_session", "net_hour", "uptime_hour"] {
+            let rows: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
+            assert_eq!(rows, 0, "{table}");
+        }
+        db::set_setting(&c, "skip_private", "false")?;
+        assert!(!skip_window(skip_private(&c), Some(&fg)));
+        db::set_setting(&c, "skip_private", "broken")?;
+        assert!(skip_private(&c));
+        Ok(())
+    }
+
+    #[test]
+    fn private_time_closes_public_lanes_and_excludes_sleep_and_idle() {
+        let mut st = State::default();
+        st.ensure(LANE_ACTIVITY, 1, None, 100);
+        st.ensure(LANE_APP, 7, None, 100);
+        st.ensure(LANE_DOC, 8, Some(7), 100);
+        st.private_tick(101, 1, true, true);
+        st.private_tick(301, 200, true, false);
+        st.private_tick(302, 1, false, false);
+        assert!(st.activity.is_none() && st.app.is_none() && st.doc.is_none());
+        assert_eq!(st.pending.private_seconds, 0);
+        assert_eq!(st.pending.segs.len(), 3);
+        assert!(st.pending.segs.iter().all(|seg| seg.end == 101));
     }
 
     #[test]

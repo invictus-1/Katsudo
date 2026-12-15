@@ -17,7 +17,7 @@ export function SettingsView({ status, appearance, onAppearance }: {
   onAppearance: (a: Appearance) => void;
 }) {
   const { data } = useData(api.settings, []);
-  type Recording = 'track_titles' | 'track_input';
+  type Recording = 'track_titles' | 'track_input' | 'skip_private';
   const [saved, setSaved] = useState<Partial<Record<Recording, boolean>>>({});
   const [saving, setSaving] = useState(false);
   const record = async (key: Recording, value: boolean) => {
@@ -39,6 +39,8 @@ export function SettingsView({ status, appearance, onAppearance }: {
   const autostart = { ...autostartData, data: autostartData.data ?? (autostartData.error ? false : null) };
   const admin = { ...adminData, data: adminData.data ?? (adminData.error ? { wanted: false, working: false } : null) };
   if (!data || autostart.data === null || admin.data === null) return <div className="page" />;
+  const seconds = data.private_seconds ?? 0;
+  const privateTime = `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m ${seconds % 60}s`;
   const setAdmin = (v: boolean) => {
     setAdminNote('Windows asks for your OK…');
     api.setAdmin(v).then(() => setAdminNote(null), (e) => setAdminNote(String(e))).finally(admin.reload);
@@ -155,6 +157,9 @@ export function SettingsView({ status, appearance, onAppearance }: {
             <Switch disabled={saving} checked={saved.track_titles ?? data.track_titles} label="Record window titles"
               hint="Off: only app names are stored, and the Documents lane stays empty."
               onChange={(v) => record('track_titles', v)} />
+            <Switch disabled={saving} checked={saved.skip_private ?? data.skip_private ?? true} label="Skip private browser windows"
+              hint={`Only anonymous time is kept for detected windows. Unmarked windows can be missed. Private browsing total · ${privateTime}`}
+              onChange={(v) => record('skip_private', v)} />
             <div className="setting-row">
               <div>
                 <div className="text-body">Count as away after</div>
