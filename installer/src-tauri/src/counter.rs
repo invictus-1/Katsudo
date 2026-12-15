@@ -105,7 +105,7 @@ fn run_elevated(args: &str) -> Outcome {
         ..Default::default()
     };
     unsafe {
-        if ShellExecuteExW(&mut info).is_err() {
+        if crate::quietly(|| ShellExecuteExW(&mut info)).is_err() {
             return Outcome::Refused;
         }
         let mut code = 1u32;

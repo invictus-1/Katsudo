@@ -266,6 +266,18 @@ fn quietly<T>(start: impl FnOnce() -> T) -> T {
     result
 }
 
+#[test]
+fn a_counter_launch_only_changes_error_mode_during_the_call() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetThreadErrorMode() -> u32;
+    }
+    let read = || unsafe { GetThreadErrorMode() };
+    let original = read();
+    assert_eq!(quietly(read) & 0x8001, 0x8001);
+    assert_eq!(read(), original);
+}
+
 /// An install folder must be a plain absolute path on a drive (the folder picker can hand
 /// back virtual locations like "This PC" or a library, which Windows can't create files in).
 fn check_dir(dir: &str) -> anyhow::Result<PathBuf> {
