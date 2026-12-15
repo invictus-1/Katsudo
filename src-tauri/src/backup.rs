@@ -292,9 +292,9 @@ pub fn export_synced(db_path: &Path, dest: &Path, data_dir: &Path) -> Result<()>
 
 /// A retry may find the same snapshot. Another sync folder can have the same time
 /// down to the second and still contain different hours.
-fn same_snapshot(a: &Path, b: &Path) -> std::io::Result<bool> {
+fn same_snapshot(a: &Path, mut b: &std::fs::File) -> std::io::Result<bool> {
     use std::io::Read;
-    let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    let mut a = std::fs::File::open(a)?;
     if a.metadata()?.len() != b.metadata()?.len() {
         return Ok(false);
     }
@@ -331,17 +331,43 @@ fn keep_synced(synced: &Path, data_dir: &Path, restored: i64) -> Result<()> {
         // the one from before the first.
         let kind = if restored_at(&copy)?.is_some_and(|before| restored - before < 24 * 3600 * 1_000_000) { "synced-again" } else { "synced" };
         let mut file = format!("katsudo-{}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
-        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        recover(data_dir)?;
-        let mut items = load(data_dir)?;
         let mut n = 1;
-        while dir(data_dir).join(&file).try_exists()? {
-            if items.iter().any(|b| b.file == file && b.verified) && same_snapshot(&copy, &dir(data_dir).join(&file))? {
-                return Ok(());
+        let (_guard, mut items) = loop {
+            let path = dir(data_dir).join(&file);
+            if path.try_exists()? {
+                // Keep this one name stable across the comparison and recheck.
+                // The potentially large read never holds the backup lock.
+                let mut open = std::fs::File::options();
+                open.read(true);
+                #[cfg(windows)] {
+                    use std::os::windows::fs::OpenOptionsExt;
+                    open.share_mode(1).custom_flags(0x00200000); // read only, open reparse point
+                }
+                let candidate = open.open(&path)?;
+                if candidate.metadata()?.is_file() && same_snapshot(copy, &candidate)? {
+                    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+                    recover(data_dir)?;
+                    let mut items = load(data_dir)?;
+                    if items.iter().any(|b| b.file == file && b.verified) {
+                        return Ok(());
+                    }
+                    // A previous attempt finished the copy but not the index. Only
+                    // adopt an exact match to the verified bytes, never just a name.
+                    items.retain(|b| b.file != file);
+                    items.push(BackupInfo { file, created_at: at.timestamp(), size, verified: true, kind: kind.into(), note: None });
+                    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+                    return save_index(data_dir, &items);
+                }
+                n += 1;
+                file = format!("katsudo-{}-{n}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
+                continue;
             }
-            n += 1;
-            file = format!("katsudo-{}-{n}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
-        }
+            let guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+            recover(data_dir)?;
+            if !path.try_exists()? {
+                break (guard, load(data_dir)?);
+            }
+        };
         staged.publish(&dir(data_dir).join(&file))?;
         items.push(BackupInfo { file: file.clone(), created_at: at.timestamp(), size, verified: true, kind: kind.into(), note: None });
         items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -948,6 +974,31 @@ mod tests {
     fn marker_in(db: &Path) -> Option<String> {
         let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         conn.query_row("SELECT value FROM meta WHERE key = 'marker'", [], |r| r.get(0)).optional().unwrap()
+    }
+
+    #[test]
+    fn sync_reclaims_an_unlisted_match_without_touching_a_neighbor() -> Result<()> {
+        let data = std::env::temp_dir().join(format!("katsudo-interrupted-{}", Local::now().timestamp_micros()));
+        std::fs::create_dir_all(dir(&data))?;
+        let db = data.join("library.db");
+        let conn = crate::db::open(&db)?;
+        crate::db::migrate(&conn)?;
+        let from = data.join("source.db");
+        export_to(&db, &from)?;
+        let at: chrono::DateTime<Local> = from.metadata()?.modified()?.into();
+        let prefix = format!("katsudo-{}", at.format("%Y%m%d-%H%M%S"));
+        let neighbor = dir(&data).join(format!("{prefix}-synced.db"));
+        std::fs::write(&neighbor, b"not a database")?;
+        let file = format!("{prefix}-2-synced.db");
+        std::fs::copy(&from, dir(&data).join(&file))?;
+        save_index(&data, &[])?;
+        keep_synced(&from, &data, 1)?;
+        let items = load(&data)?;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].file, file);
+        assert!(items[0].verified);
+        assert_eq!(std::fs::read(neighbor)?, b"not a database");
+        Ok(())
     }
 
     #[test]
