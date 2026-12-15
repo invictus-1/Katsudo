@@ -28,6 +28,20 @@ static LICENCES: [(&str, &[u8]); 3] = [
 const VERSION: &str = env!("KATSUDO_VERSION");
 const APP_SIZE: &str = env!("KATSUDO_SIZE");
 const APP_EXE: &str = "katsudo.exe";
+
+/// Whether this setup gave its own window a browser folder in `%TEMP%` (see `main`). Katsudō started from here must
+/// not inherit it: it would keep that run's page storage there (the welcome, the keyboard layout, "later" for an
+/// update) and lose it at its next start.
+static OWN_WEBVIEW_FOLDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Katsudō itself, to start from the setup, with its own browser folder.
+fn app_command(exe: &Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    if OWN_WEBVIEW_FOLDER.load(std::sync::atomic::Ordering::Relaxed) {
+        cmd.env_remove("WEBVIEW2_USER_DATA_FOLDER");
+    }
+    cmd
+}
 const UNINSTALL_EXE: &str = "uninstall.exe";
 const RUN_VALUE: &str = "Katsudo";
 
@@ -348,7 +362,7 @@ fn stop_app(app: Option<&AppHandle>, dir: &Path, pct: f64) {
     }
     emit(app, pct, "asking Katsudō to save and close", "");
     if !signal_quit(&exe) {
-        let _ = quietly(|| std::process::Command::new(&exe).arg("--quit").spawn());
+        let _ = quietly(|| app_command(&exe).arg("--quit").spawn());
     }
     let started = Instant::now();
     while !running(&exe).is_empty() && started.elapsed() < Duration::from_secs(6) {
@@ -569,7 +583,7 @@ fn quiet_update(launch: &Launch) -> Option<i32> {
     }
     // Also after a failure: then it is the old one.
     if !was.is_empty() && running(&exe).is_empty() {
-        let mut app = std::process::Command::new(&exe);
+        let mut app = app_command(&exe);
         if !open {
             app.arg("--minimized");
         }
@@ -607,7 +621,7 @@ fn set_counter(app: Option<&AppHandle>, on: bool) -> &'static str {
 
 #[tauri::command]
 fn launch_app(app: AppHandle, dir: String) {
-    let _ = quietly(|| std::process::Command::new(PathBuf::from(dir).join(APP_EXE)).spawn());
+    let _ = quietly(|| app_command(&PathBuf::from(dir).join(APP_EXE)).spawn());
     app.exit(0);
 }
 
@@ -778,6 +792,7 @@ fn main() {
     // Keep the setup window's browser profile out of the app's folders.
     if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", std::env::temp_dir().join("katsudo-setup-webview"));
+        OWN_WEBVIEW_FOLDER.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     tauri::Builder::default()
@@ -799,6 +814,18 @@ fn main() {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// Katsudō started from the setup keeps its own browser folder, not the setup's in %TEMP%.
+    #[test]
+    fn katsudo_never_gets_the_setups_browser_folder() {
+        use std::ffi::OsStr;
+        let exe = Path::new("katsudo.exe");
+        let gets = |cmd: &std::process::Command| cmd.get_envs().find(|(k, _)| *k == OsStr::new("WEBVIEW2_USER_DATA_FOLDER")).map(|(_, v)| v.is_none());
+        assert_eq!(gets(&app_command(exe)), None, "the setup's own folder isn't set, so nothing changes");
+        OWN_WEBVIEW_FOLDER.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(gets(&app_command(exe)), Some(true), "set by the setup: removed for Katsudō");
+        OWN_WEBVIEW_FOLDER.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
 
     /// A link in place of Katsudō's data folder, or of the list's own, leads somewhere else.
     #[test]
