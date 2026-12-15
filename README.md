@@ -2,7 +2,7 @@
 
 # 活動 Katsudō
 
-**Your PC, your data.** A local-first activity tracker for Windows that combines a ManicTime-style timeline (apps, windows, away time) with WhatPulse-style input stats (every key, click, scroll and byte), in sixteen eras from woodblock print to starship. Built for people who type a lot, game a lot, or just want to know where their days go, without anyone else ever knowing.
+**Your PC, your data.** A local-first activity tracker for Windows that combines a ManicTime-style timeline (apps, windows, away time) with WhatPulse-style input stats (every key, click, scroll and byte), in sixteen eras from woodblock print to starship. Built for people who type a lot, game a lot, or just want to know where their days go.
 
 [Install on Windows](#install) · [Build from source](#build)
 
@@ -12,10 +12,12 @@
 
 <sub>All screenshots use generated demo data (`scripts/demo-data.py`): a made-up person who codes by day and plays osu! at night.</sub>
 
-## 🔒 Nothing leaves your PC
+## 🔒 What Katsudō records and shares
 
 - **No account, no cloud, no telemetry, no analytics.** The one thing Katsudō does by itself is ask GitHub, once a day, which version is newest, so it can tell you when an update is out. Nothing about you or your data goes with the question, nothing installs unless you say so, and one switch in Settings turns it off.
-- **Counts, never content.** It records *how many* times each key was pressed, never what you typed or in what order. Window titles can include document names, sites and private browsing tabs. Turn off title tracking in Settings if you don't want those saved.
+- **Keys and titles.** Katsudō counts presses per key without keeping their order. Window titles can include document names, sites and searches. Turn off **Record window titles** in Settings to stop saving new titles.
+- **Skip private browser windows** is on by default under Settings → Tracking. For detected windows, only active time goes into a single **Private browsing** total. Turning the switch off resumes ordinary recording. Katsudō checks for familiar browser names and private-mode labels roughly once a second. Unmarked windows and quick switches can be missed. A page title mentioning private mode, a blank title or a very long title can also cause ordinary browsing to be skipped. Pause tracking first if you need certainty.
+- **Older history stays.** Changing either switch leaves previous entries and copies intact. Restoring a backup brings back its recording and sync settings too.
 - **One file you own:** everything is a single SQLite database in `%APPDATA%\app.katsudo.desktop\katsudo.db`. Copy it, back it up, open it in any SQLite tool, delete it.
 - **Verified backups, automatically:** a checked snapshot every day (14 daily and 8 weekly kept), plus safety snapshots before every import and restore. Restore in two clicks.
 - **Everything else that touches the internet happens only when you ask:** importing your WhatPulse account calls whatpulse.org with the API key you paste in, which is used for that import and never saved. Installing an update downloads it from GitHub, and installers are signed and checked before they run. The optional OBS overlay listens on `127.0.0.1` only, refuses requests from any other site, and is only ever sent the keys you choose to show.
@@ -24,7 +26,7 @@
 
 ## Several PCs, one history
 
-A work laptop, a gaming rig, a server: export a PC's history and import it on another, or point every PC at one **sync folder** (OneDrive, Dropbox, a NAS, a USB stick). Each PC writes its own file there and brings in the others every few hours. Their keys, clicks and network add up; time spent on two at once counts once. Katsudō itself still sends nothing anywhere: your sync tool carries the files. Anyone who can read that folder can read the history in them.
+A work laptop, a gaming rig, a server: export a PC's history and import it on another, or point every PC at one **sync folder** (OneDrive, Dropbox, a NAS, a USB stick). Each PC writes its own file there and brings in the others every few hours. Their keys, clicks and network add up; time spent on two at once counts once. Katsudō itself still sends nothing anywhere: your sync tool carries the files. Each export or sync file contains the whole database, including settings, any private browsing total and previously imported history. Anyone who can read the folder can read those files. Share the folder only with people you trust with the full history.
 
 ## Leave ManicTime and WhatPulse behind
 
