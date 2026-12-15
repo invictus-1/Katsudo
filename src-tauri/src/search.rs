@@ -48,6 +48,7 @@ fn bounds(day: &str) -> (i64, i64) {
 /// again if any segments were removed (an import replaced its earlier data). Reads on its own
 /// connection and holds the shared writer only to save.
 pub fn refresh(db_path: &Path, write: &Mutex<Connection>) -> Result<()> {
+    let _history = crate::backup::HISTORY.read().unwrap_or_else(|e| e.into_inner());
     // Two refreshes from the same starting point would do the same work twice. One at a time.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

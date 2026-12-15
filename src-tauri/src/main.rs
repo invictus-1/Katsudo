@@ -1288,6 +1288,7 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<O
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _exclusive = TRANSFER.try_write().map_err(|_| anyhow::anyhow!("Wait for the current transfer to finish and then restore again."))?;
+        let history = backup::HISTORY.write().unwrap_or_else(|e| e.into_inner());
         let mut conn = s.write.lock().map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let done = backup::restore(&mut conn, &s.db_path, &s.data_dir, &file).inspect_err(|e| trouble::failed(Problem::Restore, e));
         // Whatever happened, the tracker must not trust the ids it remembers.
@@ -1299,6 +1300,16 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<O
         s.control.track_titles.store(fresh.track_titles.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.track_input.store(fresh.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.presence_aware.store(fresh.presence_aware.load(Ordering::Relaxed), Ordering::Relaxed);
+        drop(conn);
+        drop(history);
+        if done.is_ok() {
+            // Do not skip this work just because an older background job is finishing.
+            for rebuild in [search::refresh, tags::refresh, flow::refresh] {
+                if let Err(e) = rebuild(&s.db_path, &s.write) {
+                    trouble::failed_db(Problem::Lists, &e);
+                }
+            }
+        }
         done.map(|kept| kept.and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())))
     })
     .await

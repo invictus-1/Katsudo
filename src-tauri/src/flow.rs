@@ -224,6 +224,7 @@ fn meta_str(conn: &Connection, key: &str) -> String {
 /// Bring flow_session up to date: everything again when the rules or the minimum changed,
 /// else the days new segments touched (and the day before each, for sessions past midnight).
 pub fn refresh(db_path: &Path, write: &Mutex<Connection>) -> Result<()> {
+    let _history = crate::backup::HISTORY.read().unwrap_or_else(|e| e.into_inner());
     let _one_at_a_time = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     LAST_REFRESH.store(db::now_secs(), Ordering::Relaxed);
     let read = db::open(db_path)?;

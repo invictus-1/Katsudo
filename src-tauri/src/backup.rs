@@ -235,11 +235,31 @@ fn export_after(db_path: &Path, dest: &Path, first: impl FnOnce(&Path) -> Result
         .inspect_err(|_| tmp.discard())
 }
 
+// The writer mutex alone only protects the last few milliseconds of a
+// recount. A restore must wait for its reads too. Always take HISTORY first.
+pub(crate) static HISTORY: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+#[test]
+fn restored_totals_start_over_even_with_identical_segment_ids() -> Result<()> {
+    let conn = Connection::open_in_memory()?;
+    crate::db::migrate(&conn)?;
+    for key in ["tag_rollup_version", "flow_rollup_key", "ref_day_version"] {
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, '7')", [key])?;
+    }
+    mark_restored(&conn)?;
+    let remaining: i64 = conn.query_row("SELECT COUNT(*) FROM meta WHERE key IN ('tag_rollup_version', 'flow_rollup_key', 'ref_day_version') AND value = '7'", [], |r| r.get(0))?;
+    assert_eq!(remaining, 0);
+    Ok(())
+}
+
 const RESTORED: &str = "restored";
 
 /// Notes in a database that it was just put back from a snapshot, and when. It stays there, and goes
 /// along into the sync folder, so the file there tells which restore it was written after.
 fn mark_restored(conn: &Connection) -> Result<()> {
+    // Force a full rebuild even if the restored snapshot already had stale totals.
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('tag_rollup_version', '-1')", [])?;
+    conn.execute("DELETE FROM meta WHERE key IN ('flow_rollup_key', 'ref_day_version')", [])?;
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![RESTORED, Local::now().timestamp_micros().to_string()])?;
     Ok(())
 }

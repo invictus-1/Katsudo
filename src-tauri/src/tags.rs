@@ -246,6 +246,7 @@ fn day_totals(conn: &Connection, m: &mut Matcher, day: &str) -> Result<BTreeMap<
 /// Bring tag_day up to date: everything again after a rule change, else just the days new
 /// segments touched. Reads on its own connection; holds the shared writer only to save.
 pub fn refresh(db_path: &Path, write: &Mutex<Connection>) -> Result<()> {
+    let _history = crate::backup::HISTORY.read().unwrap_or_else(|e| e.into_inner());
     let read = db::open(db_path)?;
     let version = meta_i64(&read, "tag_rules_version");
     let rebuild = meta_i64(&read, "tag_rollup_version") != version;
