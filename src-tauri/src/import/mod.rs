@@ -101,7 +101,7 @@ pub fn fmt_bytes(n: i64) -> String {
 
 /// Open a source database without ever writing to it. With a write-ahead log present
 /// (the tool is running), copy the database and its log into `tmp` and open the copy.
-pub fn open_source(db: &Path, tmp: &Path) -> Result<(Connection, Option<PathBuf>)> {
+pub fn open_source(db: &Path, tmp: &Path) -> Result<(Connection, Option<PrivateCopy>)> {
     if !db.is_file() {
         return Err(anyhow!("{} was not found", db.display()));
     }
@@ -115,16 +115,43 @@ pub fn open_source(db: &Path, tmp: &Path) -> Result<(Connection, Option<PathBuf>
             }
         }
     }
-    let dir = tmp.join(format!("import-{}", crate::db::now_secs()));
-    std::fs::create_dir_all(&dir)?;
-    let name = db.file_name().ok_or_else(|| anyhow!("bad path"))?;
-    let copy = dir.join(name);
-    std::fs::copy(db, &copy)?;
+    let mut copy = PrivateCopy::reserve(tmp)?;
+    std::io::copy(&mut std::fs::File::open(db)?, &mut copy.db.owner)?;
     if has_wal {
-        std::fs::copy(&wal, PathBuf::from(format!("{}-wal", copy.display())))?;
+        let mut path = copy.db.path.as_os_str().to_owned();
+        path.push("-wal");
+        let owner = std::fs::File::options().read(true).write(true).create_new(true).open(&path)?;
+        let file = copy.wal.insert(crate::backup::Staged { path: path.into(), owner });
+        std::io::copy(&mut std::fs::File::open(wal)?, &mut file.owner)?;
     }
-    let conn = Connection::open(&copy)?;
-    Ok((conn, Some(dir)))
+    Ok((copy.open()?, Some(copy)))
+}
+
+pub struct PrivateCopy {
+    db: crate::backup::Staged,
+    wal: Option<crate::backup::Staged>,
+}
+
+impl PrivateCopy {
+    fn reserve(tmp: &Path) -> Result<Self> {
+        std::fs::create_dir_all(tmp)?;
+        Ok(Self { db: crate::backup::Staged::reserve(tmp, "db")?, wal: None })
+    }
+
+    pub fn open(&self) -> Result<Connection> {
+        #[cfg(windows)]
+        if !self.db.owns(&std::fs::File::open(&self.db.path)?) {
+            return Err(anyhow!("The import copy changed. Scan it again."));
+        }
+        Ok(Connection::open_with_flags(&self.db.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?)
+    }
+}
+
+impl Drop for PrivateCopy {
+    fn drop(&mut self) {
+        if let Some(wal) = &self.wal { wal.discard(); }
+        self.db.discard();
+    }
 }
 
 pub fn has_table(conn: &Connection, name: &str) -> bool {
@@ -196,12 +223,12 @@ pub fn default_paths() -> Vec<(String, String)> {
     out
 }
 
-pub fn cleanup_tmp(tmp: &Path) {
-    if let Ok(entries) = std::fs::read_dir(tmp) {
-        for e in entries.flatten() {
-            if e.file_name().to_string_lossy().starts_with("import-") {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
-        }
-    }
+#[test]
+fn simultaneous_scans_have_different_private_files() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("katsudo-scan-{}", chrono::Local::now().timestamp_micros()));
+    let a = PrivateCopy::reserve(&root)?;
+    let b = PrivateCopy::reserve(&root)?;
+    assert_ne!(a.db.path, b.db.path);
+    assert_eq!(a.db.path.parent(), Some(root.as_path()));
+    Ok(())
 }

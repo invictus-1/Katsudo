@@ -93,7 +93,7 @@ struct Inner {
     import_last: Mutex<Option<ImportOutcome>>,
     import_cancel: AtomicBool,
     /// The private copy made while scanning a database that was in use, reused by the import.
-    scan_copy: Mutex<Option<(PathBuf, PathBuf)>>,
+    scan_copy: Mutex<Option<(PathBuf, import::PrivateCopy)>>,
 }
 
 #[derive(Clone)]
@@ -761,21 +761,14 @@ fn resolve_import_path(kind: &str, path: &str) -> PathBuf {
 
 /// Open the source, reusing the private copy a scan made when there is one.
 fn open_import_source(s: &Inner, file: &PathBuf) -> anyhow::Result<Connection> {
-    if let Some((src, dir)) = s.scan_copy.lock().unwrap().clone() {
-        if &src == file {
-            if let Some(name) = file.file_name() {
-                if let Ok(conn) = Connection::open(dir.join(name)) {
-                    return Ok(conn);
-                }
-            }
+    let mut cached = s.scan_copy.lock().unwrap();
+    if let Some((src, copy)) = cached.as_ref() {
+        if src == file {
+            return copy.open();
         }
     }
-    let (conn, copy_dir) = import::open_source(file, &s.data_dir.join("tmp"))?;
-    if let Some(dir) = copy_dir {
-        if let Some((_, old)) = s.scan_copy.lock().unwrap().replace((file.clone(), dir)) {
-            let _ = std::fs::remove_dir_all(old);
-        }
-    }
+    let (conn, copy) = import::open_source(file, &s.data_dir.join("tmp"))?;
+    *cached = copy.map(|copy| (file.clone(), copy));
     Ok(conn)
 }
 
@@ -1075,13 +1068,14 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
         let (id, pc) = import::katsudo::identity(&src);
         if id == own.0 {
             drop(src);
-            if let Some(d) = copy { let _ = std::fs::remove_dir_all(d); }
+            drop(copy);
             continue;
         }
         let key = format!("sync_seen:pc:{id}");
         let seen: i64 = s.read.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [&key], |r| r.get::<_, String>(0)).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         if modified <= seen {
-            if let Some(d) = copy { let _ = std::fs::remove_dir_all(d); }
+            drop(src);
+            drop(copy);
             continue;
         }
         let shown = path.to_string_lossy().into_owned();
@@ -1098,7 +1092,7 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
             Ok(summary)
         }, || {});
         drop(src);
-        if let Some(d) = copy { let _ = std::fs::remove_dir_all(d); }
+        drop(copy);
         if done.is_ok() {
             brought.push(pc);
         }
@@ -1169,9 +1163,7 @@ async fn import_run(app: AppHandle, state: State<'_, AppState>, kind: String, pa
             let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
             Ok(summary)
         }, || {
-            if let Some((_, dir)) = s.scan_copy.lock().unwrap().take() {
-                let _ = std::fs::remove_dir_all(dir);
-            }
+            s.scan_copy.lock().unwrap().take();
         })
     })
     .await
@@ -1555,10 +1547,8 @@ fn cli_import(args: &[String]) -> anyhow::Result<()> {
         _ => import::whatpulse::import(&source, &tx, &ctx, &shown)?,
     };
     tx.commit()?;
-    if let Some(dir) = copy {
-        drop(source);
-        let _ = std::fs::remove_dir_all(dir);
-    }
+    drop(source);
+    drop(copy);
     println!("imported in {:?}", started.elapsed());
     for s in summary {
         println!("  {}: {}", s.label, s.value);
@@ -1905,7 +1895,7 @@ fn main() {
                 trouble::forget_old_log();
             }
             std::fs::create_dir_all(&data_dir)?;
-            import::cleanup_tmp(&data_dir.join("tmp"));
+            // Old import folders have no proof of ownership. Only this run retires its own copies.
             let db_path = data_dir.join("katsudo.db");
             if elevation::is_elevated() && std::env::var_os("KATSUDO_DATA_DIR").is_none() {
                 elevation::allow_forwarding();
