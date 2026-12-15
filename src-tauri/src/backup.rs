@@ -115,22 +115,111 @@ pub fn recover(data_dir: &Path) -> Result<()> {
 }
 
 fn save_index(data_dir: &Path, items: &[BackupInfo]) -> Result<()> {
-    let tmp = index_path(data_dir).with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(items)?)?;
-    std::fs::rename(tmp, index_path(data_dir))?;
+    use std::io::Write;
+    let mut tmp = Staged::reserve(&dir(data_dir), "partial")?;
+    let save = (|| -> Result<()> {
+        tmp.owner.write_all(&serde_json::to_vec_pretty(items)?)?;
+        tmp.publish(&index_path(data_dir))
+    })();
+    save.inspect_err(|_| tmp.discard())
+}
+
+/// Keep the first handle until publication. A failed attempt can retire only
+/// that same file, even if another writer has since replaced its directory entry.
+pub(crate) struct Staged {
+    pub path: PathBuf,
+    pub owner: std::fs::File,
+}
+
+impl Staged {
+    pub fn reserve(parent: &Path, extension: &str) -> Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        for _ in 0..32 {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = parent.join(format!("katsudo-{}-{}-{n}.{extension}", std::process::id(), Local::now().timestamp_micros()));
+            match std::fs::File::options().read(true).write(true).create_new(true).open(&path) {
+                Ok(owner) => return Ok(Self { path, owner }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(anyhow!("Couldn't reserve a temporary file."))
+    }
+
+    #[cfg(windows)]
+    pub fn owns(&self, current: &std::fs::File) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
+        fn id(f: &std::fs::File) -> Option<(u32, u32, u32)> {
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }.ok()?;
+            if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 || info.nNumberOfLinks != 1
+                || (info.nFileIndexHigh == 0 && info.nFileIndexLow == 0) {
+                return None;
+            }
+            Some((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
+        }
+        id(&self.owner).is_some_and(|expected| id(current) == Some(expected))
+    }
+
+    pub fn discard(&self) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+            use windows::Win32::{Foundation::{BOOLEAN, HANDLE}, Storage::FileSystem::*};
+            let Ok(file) = std::fs::File::options()
+                .access_mode(DELETE.0 | FILE_READ_ATTRIBUTES.0)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0).open(&self.path) else { return };
+            if self.owns(&file) {
+                let disposition = FILE_DISPOSITION_INFO { DeleteFile: BOOLEAN(1) };
+                // Act on the checked handle, never reopen by name to remove it.
+                let _ = unsafe { SetFileInformationByHandle(HANDLE(file.as_raw_handle()), FileDispositionInfo,
+                    std::ptr::addr_of!(disposition).cast(), std::mem::size_of_val(&disposition) as u32) };
+            }
+        }
+    }
+
+    fn publish(&self, dest: &Path) -> Result<()> {
+        #[cfg(windows)]
+        if !self.owns(&std::fs::File::open(&self.path)?) {
+            return Err(anyhow!("The temporary copy changed. Nothing was saved."));
+        }
+        self.owner.sync_all()?;
+        Ok(std::fs::rename(&self.path, dest)?)
+    }
+}
+
+#[test]
+fn reservations_leave_neighbors_alone() -> Result<()> {
+    use std::io::Write;
+    let dir = std::env::temp_dir().join(format!("katsudo-neighbors-{}", Local::now().timestamp_micros()));
+    std::fs::create_dir(&dir)?;
+    let neighbor = dir.join("day.partial");
+    std::fs::File::create_new(&neighbor)?.write_all(b"another person's data")?;
+    let a = Staged::reserve(&dir, "partial")?;
+    let b = Staged::reserve(&dir, "partial")?;
+    assert_ne!(a.path, b.path);
+    #[cfg(windows)] {
+        assert!(a.owns(&std::fs::File::open(&a.path)?));
+        assert!(!a.owns(&b.owner));
+    }
+    let source = dir.join("source.db");
+    let conn = crate::db::open(&source)?;
+    crate::db::migrate(&conn)?;
+    export_to(&source, &dir.join("day.db"))?;
+    assert_eq!(std::fs::read(neighbor)?, b"another person's data");
     Ok(())
 }
 
-/// A compact copy of the database at `dest`. Nothing is left behind if it fails.
-fn copy_to(db_path: &Path, dest: &Path) -> Result<()> {
-    let _ = std::fs::remove_file(dest);
+/// VACUUM INTO accepts a newly reserved empty file. Never clear an existing
+/// neighbor of the export, even when it has a .partial extension.
+fn copy_to(db_path: &Path, parent: &Path) -> Result<Staged> {
     let src = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     src.busy_timeout(Duration::from_secs(30))?;
-    if let Err(e) = src.execute("VACUUM INTO ?1", [dest.to_string_lossy()]) {
-        let _ = std::fs::remove_file(dest);
-        return Err(e.into());
-    }
-    Ok(())
+    let tmp = Staged::reserve(parent, "partial")?;
+    src.execute("VACUUM INTO ?1", [tmp.path.to_string_lossy()]).inspect_err(|_| tmp.discard())?;
+    Ok(tmp)
 }
 
 /// A checked copy of the database at `dest`, written beside it first and moved into place, so
@@ -141,13 +230,9 @@ pub fn export_to(db_path: &Path, dest: &Path) -> Result<()> {
 
 /// As `export_to`; `first` gets the new copy before anything at `dest` is replaced.
 fn export_after(db_path: &Path, dest: &Path, first: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let tmp = dest.with_extension("partial");
-    copy_to(db_path, &tmp)?;
-    let done = verify(&tmp).and_then(|_| first(&tmp)).and_then(|_| Ok(std::fs::rename(&tmp, dest)?));
-    if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    done
+    let tmp = copy_to(db_path, dest.parent().ok_or_else(|| anyhow!("Choose an export folder."))?)?;
+    verify(&tmp.path).and_then(|_| first(&tmp.path)).and_then(|_| tmp.publish(dest))
+        .inspect_err(|_| tmp.discard())
 }
 
 const RESTORED: &str = "restored";
@@ -211,8 +296,11 @@ fn same_snapshot(a: &Path, b: &Path) -> std::io::Result<bool> {
 fn keep_synced(synced: &Path, data_dir: &Path, restored: i64) -> Result<()> {
     std::fs::create_dir_all(dir(data_dir))?;
     // The folder may be on a slow network, so this comes before the lock that a restore waits for.
-    let copy = dir(data_dir).join("synced.partial");
-    let done = std::fs::copy(synced, &copy).map_err(anyhow::Error::from).and_then(|size| {
+    let mut staged = Staged::reserve(&dir(data_dir), "partial")?;
+    let copy = &staged.path;
+    let done = std::fs::File::open(synced)
+        .and_then(|mut input| std::io::copy(&mut input, &mut staged.owner))
+        .map_err(anyhow::Error::from).and_then(|size| {
         match verify(&copy) {
             Err(e) if crate::db::out_of_reach(&e) => return Err(e),
             Err(_) => return Ok(()),
@@ -234,12 +322,12 @@ fn keep_synced(synced: &Path, data_dir: &Path, restored: i64) -> Result<()> {
             n += 1;
             file = format!("katsudo-{}-{n}-{kind}.db", at.format("%Y%m%d-%H%M%S"));
         }
-        std::fs::rename(&copy, dir(data_dir).join(&file))?;
+        staged.publish(&dir(data_dir).join(&file))?;
         items.push(BackupInfo { file: file.clone(), created_at: at.timestamp(), size, verified: true, kind: kind.into(), note: None });
         items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         save_index(data_dir, &prune(data_dir, items, Some(&file)))
     });
-    let _ = std::fs::remove_file(&copy);
+    staged.discard();
     done
 }
 
@@ -266,9 +354,8 @@ fn run_keeping(db_path: &Path, data_dir: &Path, kind: &str, protect: Option<&str
     let path = dir(data_dir).join(&file);
 
     // Written under another name first, so a snapshot cut short never looks like a whole one.
-    let partial = dir(data_dir).join("snapshot.partial");
-    copy_to(db_path, &partial)?;
-    std::fs::rename(&partial, &path)?;
+    let partial = copy_to(db_path, &dir(data_dir))?;
+    partial.publish(&path).inspect_err(|_| partial.discard())?;
 
     let (verified, note) = match verify(&path) {
         Ok(()) => (true, None),
@@ -419,31 +506,26 @@ pub fn missing(db_path: &Path) -> bool {
 
 /// A snapshot copied to a file of its own beside the database, whole, checked and marked as restored before
 /// anything of the old database changes.
-fn made_ready(data_dir: &Path, file: &str) -> Result<PathBuf> {
-    let new = data_dir.join("katsudo.restoring");
-    let ready = || -> Result<()> {
-        std::fs::copy(dir(data_dir).join(file), &new)?;
-        let mut mark = std::fs::metadata(&new)?.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        mark.set_readonly(false);
-        std::fs::set_permissions(&new, mark)?;
+fn made_ready(data_dir: &Path, file: &str) -> Result<Staged> {
+    let mut staged = Staged::reserve(data_dir, "restoring")?;
+    let new = &staged.path;
+    let mut ready = || -> Result<()> {
+        std::io::copy(&mut std::fs::File::open(dir(data_dir).join(file))?, &mut staged.owner)?;
+        staged.owner.sync_all()?;
         verify(&new)?;
         mark_restored(&Connection::open(&new)?)?;
         std::fs::OpenOptions::new().write(true).open(&new)?.sync_all()?;
         verify(&new)
     };
-    ready().map(|_| new.clone()).inspect_err(|_| {
-        let _ = std::fs::remove_file(&new);
-    })
+    ready().inspect_err(|_| staged.discard())?;
+    Ok(staged)
 }
 
 /// Puts a snapshot in the place of a database that can't be opened, and that nothing has open. The
 /// damaged file stays beside it under another name, which is the answer.
 pub fn replace_damaged(db_path: &Path, data_dir: &Path, file: &str) -> Result<PathBuf> {
     let new = made_ready(data_dir, file)?;
-    swap(db_path, &new, &damaged_name(data_dir)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&new);
-    })
+    swap(db_path, &new.path, &damaged_name(data_dir)).inspect_err(|_| new.discard())
 }
 
 /// `new` becomes the database, and what was there becomes `kept`, with its newest changes. All or nothing.
@@ -483,8 +565,8 @@ pub fn restore(write: &mut Connection, db_path: &Path, data_dir: &Path, file: &s
     }
     verify(&dir(data_dir).join(file))?;
     let new = made_ready(data_dir, file)?;
-    let done = restore_from(&new, write, db_path, data_dir, file);
-    let _ = std::fs::remove_file(&new);
+    let done = restore_from(&new.path, write, db_path, data_dir, file);
+    new.discard();
     done
 }
 
