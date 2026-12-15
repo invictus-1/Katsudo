@@ -1952,30 +1952,6 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ================================================================================
-@tauri-apps/api 2.12.4 (Apache-2.0 OR MIT)
---------------------------------------------------------------------------------
-SPDXVersion: SPDX-2.1
-DataLicense: CC0-1.0
-PackageName: tauri
-DataFormat: SPDXRef-1
-PackageSupplier: Organization: The Tauri Programme in the Commons Conservancy
-PackageHomePage: https://tauri.app
-PackageLicenseDeclared: Apache-2.0
-PackageLicenseDeclared: MIT
-PackageCopyrightText: 2019-2025, The Tauri Programme in the Commons Conservancy
-PackageSummary: <text>Tauri is a rust project that enables developers to make secure
-and small desktop applications using a web frontend.
-                </text>
-PackageComment: <text>The package includes the following libraries; see
-Relationship information.
-                </text>
-Created: 2019-05-20T09:00:00Z
-PackageDownloadLocation: git://github.com/tauri-apps/tauri
-PackageDownloadLocation: git+https://github.com/tauri-apps/tauri.git
-PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
-Creator: Person: Daniel Thompson-Yvetot
-
-================================================================================
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
@@ -1993,7 +1969,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
-cargo-platform 0.1.9 (MIT OR Apache-2.0)
+cargo-platform 0.3.3 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Apache License
                         Version 2.0, January 2004
@@ -2201,8 +2177,8 @@ limitations under the License.
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
 anyhow 1.0.104 (MIT OR Apache-2.0)
 camino 1.2.6 (MIT OR Apache-2.0)
-cargo-platform 0.1.9 (MIT OR Apache-2.0)
-cargo_metadata 0.19.2 (MIT)
+cargo-platform 0.3.3 (MIT OR Apache-2.0)
+cargo_metadata 0.23.1 (MIT)
 displaydoc 0.2.7 (MIT OR Apache-2.0)
 dtoa 1.0.11 (MIT OR Apache-2.0)
 dyn-clone 1.0.20 (MIT OR Apache-2.0)
@@ -2210,11 +2186,9 @@ erased-serde 0.4.11 (MIT OR Apache-2.0)
 fastrand 2.5.0 (Apache-2.0 OR MIT)
 itoa 1.0.18 (MIT OR Apache-2.0)
 once_cell 1.21.4 (MIT OR Apache-2.0)
-pin-project-lite 0.2.17 (Apache-2.0 OR MIT)
+pin-project-lite 0.2.19 (Apache-2.0 OR MIT)
 proc-macro2 1.0.107 (MIT OR Apache-2.0)
 quote 1.0.47 (MIT OR Apache-2.0)
-ref-cast 1.0.27 (MIT OR Apache-2.0)
-ref-cast-impl 1.0.27 (MIT OR Apache-2.0)
 rustc-hash 2.1.3 (Apache-2.0 OR MIT)
 semver 1.0.28 (MIT OR Apache-2.0)
 serde 1.0.230 (MIT OR Apache-2.0)
@@ -2224,14 +2198,15 @@ serde_derive 1.0.230 (MIT OR Apache-2.0)
 serde_derive_internals 0.29.1 (MIT OR Apache-2.0)
 serde_json 1.0.157 (MIT OR Apache-2.0)
 serde_repr 0.1.21 (MIT OR Apache-2.0)
-servo_arc 0.4.3 (MIT OR Apache-2.0)
-syn 3.0.9 (MIT OR Apache-2.0)
+servo_arc 0.5.0 (MIT OR Apache-2.0)
 syn 2.0.119 (MIT OR Apache-2.0)
+syn 3.0.9 (MIT OR Apache-2.0)
 thiserror 2.0.21 (MIT OR Apache-2.0)
 thiserror-impl 2.0.21 (MIT OR Apache-2.0)
 typeid 1.0.3 (MIT OR Apache-2.0)
 unicode-ident 1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0)
 zmij 1.0.23 (MIT)
+pin-project-lite 0.2.17 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -2260,10 +2235,6 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 aho-corasick 1.1.5 (Unlicense OR MIT)
 byteorder 1.5.0 (Unlicense OR MIT)
-jiff 0.2.38 (Unlicense OR MIT)
-jiff-core 0.1.1 (Unlicense OR MIT)
-jiff-tzdb 0.1.9 (Unlicense OR MIT)
-jiff-tzdb-platform 0.1.3 (Unlicense OR MIT)
 memchr 2.8.3 (Unlicense OR MIT)
 same-file 1.0.6 (Unlicense/MIT)
 walkdir 2.5.0 (Unlicense/MIT)
@@ -2276,10 +2247,6 @@ You may use this code under the terms of either license.
 ================================================================================
 aho-corasick 1.1.5 (Unlicense OR MIT)
 byteorder 1.5.0 (Unlicense OR MIT)
-jiff 0.2.38 (Unlicense OR MIT)
-jiff-core 0.1.1 (Unlicense OR MIT)
-jiff-tzdb 0.1.9 (Unlicense OR MIT)
-jiff-tzdb-platform 0.1.3 (Unlicense OR MIT)
 memchr 2.8.3 (Unlicense OR MIT)
 walkdir 2.5.0 (Unlicense/MIT)
 --------------------------------------------------------------------------------
@@ -2332,8 +2299,6 @@ itoa 1.0.18 (MIT OR Apache-2.0)
 libc 0.2.191 (MIT OR Apache-2.0)
 proc-macro2 1.0.107 (MIT OR Apache-2.0)
 quote 1.0.47 (MIT OR Apache-2.0)
-ref-cast 1.0.27 (MIT OR Apache-2.0)
-ref-cast-impl 1.0.27 (MIT OR Apache-2.0)
 rustc-hash 2.1.3 (Apache-2.0 OR MIT)
 semver 1.0.28 (MIT OR Apache-2.0)
 serde 1.0.230 (MIT OR Apache-2.0)
@@ -2343,8 +2308,8 @@ serde_derive 1.0.230 (MIT OR Apache-2.0)
 serde_derive_internals 0.29.1 (MIT OR Apache-2.0)
 serde_json 1.0.157 (MIT OR Apache-2.0)
 serde_repr 0.1.21 (MIT OR Apache-2.0)
-syn 3.0.9 (MIT OR Apache-2.0)
 syn 2.0.119 (MIT OR Apache-2.0)
+syn 3.0.9 (MIT OR Apache-2.0)
 thiserror 2.0.21 (MIT OR Apache-2.0)
 thiserror-impl 2.0.21 (MIT OR Apache-2.0)
 typeid 1.0.3 (MIT OR Apache-2.0)
@@ -2580,9 +2545,7 @@ THE SOFTWARE.
 ================================================================================
 base64 0.23.1 (MIT OR Apache-2.0)
 base64 0.22.1 (MIT OR Apache-2.0)
-bitflags 1.3.2 (MIT/Apache-2.0)
 bitflags 2.13.2 (MIT OR Apache-2.0)
-bs58 0.5.1 (MIT/Apache-2.0)
 camino 1.2.6 (MIT OR Apache-2.0)
 cfg-if 1.0.5 (MIT OR Apache-2.0)
 crossbeam-channel 0.5.17 (MIT OR Apache-2.0)
@@ -2594,10 +2557,10 @@ flate2 1.1.10 (MIT OR Apache-2.0)
 fnv 1.0.7 (Apache-2.0 / MIT)
 form_urlencoded 1.2.3 (MIT OR Apache-2.0)
 glob 0.3.4 (MIT OR Apache-2.0)
-hashbrown 0.12.3 (MIT OR Apache-2.0)
 hashbrown 0.17.1 (MIT OR Apache-2.0)
+hashbrown 0.12.3 (MIT OR Apache-2.0)
 heck 0.5.0 (MIT OR Apache-2.0)
-html5ever 0.39.0 (MIT OR Apache-2.0)
+html5ever 0.40.1 (MIT OR Apache-2.0)
 idna 1.1.0 (MIT OR Apache-2.0)
 idna_adapter 1.2.2 (Apache-2.0 OR MIT)
 indexmap 2.14.2 (Apache-2.0 OR MIT)
@@ -2605,9 +2568,9 @@ indexmap 1.9.3 (Apache-2.0 OR MIT)
 keyboard-types 0.8.3 (MIT OR Apache-2.0)
 lock_api 0.4.14 (MIT OR Apache-2.0)
 log 0.4.34 (MIT OR Apache-2.0)
-markup5ever 0.39.0 (MIT OR Apache-2.0)
+markup5ever 0.40.0 (MIT OR Apache-2.0)
 mime 0.3.17 (MIT OR Apache-2.0)
-muda 0.20.0 (Apache-2.0 OR MIT)
+muda 0.22.2 (Apache-2.0 OR MIT)
 num-traits 0.2.19 (MIT OR Apache-2.0)
 once_cell 1.21.4 (MIT OR Apache-2.0)
 parking_lot 0.12.5 (MIT OR Apache-2.0)
@@ -2620,19 +2583,19 @@ regex-syntax 0.8.11 (MIT OR Apache-2.0)
 scopeguard 1.2.0 (MIT OR Apache-2.0)
 serde_with 3.24.0 (MIT OR Apache-2.0)
 serde_with_macros 3.24.0 (MIT OR Apache-2.0)
-servo_arc 0.4.3 (MIT OR Apache-2.0)
+servo_arc 0.5.0 (MIT OR Apache-2.0)
 smallvec 1.16.4 (MIT OR Apache-2.0)
 socket2 0.6.5 (MIT OR Apache-2.0)
 stable_deref_trait 1.2.1 (MIT OR Apache-2.0)
-string_cache 0.9.0 (MIT OR Apache-2.0)
+string_cache 0.11.0 (MIT OR Apache-2.0)
 tendril 0.5.1 (MIT OR Apache-2.0)
-tray-icon 0.25.1 (MIT OR Apache-2.0)
+tray-icon 0.27.0 (MIT OR Apache-2.0)
 unicode-segmentation 1.13.3 (MIT OR Apache-2.0)
 url 2.5.9 (MIT OR Apache-2.0)
 uuid 1.29.0 (Apache-2.0 OR MIT)
-web_atoms 0.2.6 (MIT OR Apache-2.0)
+web_atoms 0.3.0 (MIT OR Apache-2.0)
 window-vibrancy 0.8.1 (Apache-2.0 OR MIT)
-wry 0.57.1 (Apache-2.0 OR MIT)
+wry 0.58.2 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 Apache License
                         Version 2.0, January 2004
@@ -2862,11 +2825,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-bit-set 0.8.0 (Apache-2.0 OR MIT)
-bit-vec 0.8.0 (Apache-2.0 OR MIT)
-defmt 1.2.0 (MIT OR Apache-2.0)
-defmt-macros 1.2.0 (MIT OR Apache-2.0)
-defmt-parser 1.1.0 (MIT OR Apache-2.0)
+bit-set 0.11.1 (Apache-2.0 OR MIT)
+bit-vec 0.10.2 (Apache-2.0 OR MIT)
 hashlink 0.12.2 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Apache License
@@ -3072,8 +3032,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-bit-set 0.8.0 (Apache-2.0 OR MIT)
-bit-vec 0.8.0 (Apache-2.0 OR MIT)
+bit-set 0.11.1 (Apache-2.0 OR MIT)
+bit-vec 0.10.2 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 Copyright (c) 2023 The Rust Project Developers
 
@@ -3102,7 +3062,6 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-bitflags 1.3.2 (MIT/Apache-2.0)
 bitflags 2.13.2 (MIT OR Apache-2.0)
 glob 0.3.4 (MIT OR Apache-2.0)
 log 0.4.34 (MIT OR Apache-2.0)
@@ -3138,11 +3097,13 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-block-buffer 0.10.4 (MIT OR Apache-2.0)
-cpufeatures 0.2.17 (MIT OR Apache-2.0)
-crypto-common 0.1.7 (MIT OR Apache-2.0)
-digest 0.10.7 (MIT OR Apache-2.0)
-sha2 0.10.9 (MIT OR Apache-2.0)
+block-buffer 0.12.2 (MIT OR Apache-2.0)
+const-oid 0.10.3 (Apache-2.0 OR MIT)
+cpufeatures 0.3.2 (MIT OR Apache-2.0)
+crypto-common 0.2.2 (MIT OR Apache-2.0)
+digest 0.11.3 (MIT OR Apache-2.0)
+hybrid-array 0.4.16 (MIT OR Apache-2.0)
+sha2 0.11.3 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Apache License
                         Version 2.0, January 2004
@@ -3347,9 +3308,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-block-buffer 0.10.4 (MIT OR Apache-2.0)
+block-buffer 0.12.2 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
-Copyright (c) 2018-2019 The RustCrypto Project Developers
+Copyright (c) 2018-2025 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3397,30 +3358,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-================================================================================
-bs58 0.5.1 (MIT/Apache-2.0)
---------------------------------------------------------------------------------
-MIT License
-Copyright (c) 2016 The roaring-rs developers.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ================================================================================
 bytes 1.12.1 (MIT)
@@ -3750,6 +3687,36 @@ limitations under the License.
 ~~~~
 
 ================================================================================
+const-oid 0.10.3 (Apache-2.0 OR MIT)
+cpufeatures 0.3.2 (MIT OR Apache-2.0)
+--------------------------------------------------------------------------------
+Copyright (c) 2020-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
 cookie 0.18.3 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Apache License
@@ -3986,44 +3953,14 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-cpufeatures 0.2.17 (MIT OR Apache-2.0)
---------------------------------------------------------------------------------
-Copyright (c) 2020-2025 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-================================================================================
 crc32fast 1.5.3 (MIT OR Apache-2.0)
 ctor 1.0.13 (Apache-2.0 OR MIT)
 dpi 0.1.2 (Apache-2.0 AND MIT)
 fallible-iterator 0.3.0 (MIT/Apache-2.0)
 fallible-streaming-iterator 0.1.9 (MIT/Apache-2.0)
-hex 0.4.3 (MIT OR Apache-2.0)
-json-patch 4.2.0 (MIT/Apache-2.0)
+json-patch 5.0.0 (MIT/Apache-2.0)
 native-tls 0.2.18 (MIT OR Apache-2.0)
-tao 0.37.2 (Apache-2.0)
+tao 0.38.0 (Apache-2.0)
 --------------------------------------------------------------------------------
 Apache License
                            Version 2.0, January 2004
@@ -4882,9 +4819,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-crypto-common 0.1.7 (MIT OR Apache-2.0)
+crypto-common 0.2.2 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
-Copyright (c) 2021 RustCrypto Developers
+Copyright (c) 2021-2026 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -4911,7 +4848,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-cssparser 0.37.0 (MPL-2.0)
+cssparser 0.38.0 (MPL-2.0)
 cssparser-macros 0.7.1 (MPL-2.0)
 dtoa-short 0.3.5 (MPL-2.0)
 --------------------------------------------------------------------------------
@@ -5291,7 +5228,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ================================================================================
 ctor 1.0.13 (Apache-2.0 OR MIT)
-tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -5325,37 +5261,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-================================================================================
-defmt 1.2.0 (MIT OR Apache-2.0)
-defmt-macros 1.2.0 (MIT OR Apache-2.0)
-defmt-parser 1.1.0 (MIT OR Apache-2.0)
---------------------------------------------------------------------------------
-Copyright (c) Ferrous Systems
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 deranged 0.5.9 (MIT OR Apache-2.0)
@@ -5612,8 +5517,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-digest 0.10.7 (MIT OR Apache-2.0)
+digest 0.11.3 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
+Copyright (c) 2017-2025 RustCrypto Developers
 Copyright (c) 2017 Artyom Pavlov
 
 Permission is hereby granted, free of charge, to any
@@ -5844,7 +5750,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-dom_query 0.28.0 (MIT)
+dom_query 0.30.0 (MIT)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -6131,26 +6037,27 @@ SOFTWARE.
 
 ================================================================================
 fdeflate 0.3.7 (MIT OR Apache-2.0)
-miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0)
+miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 num-conv 0.2.2 (MIT OR Apache-2.0)
-pin-project-lite 0.2.17 (Apache-2.0 OR MIT)
+pin-project-lite 0.2.19 (Apache-2.0 OR MIT)
 raw-window-handle 0.6.2 (MIT OR Apache-2.0 OR Zlib)
-tauri 2.12.5 (Apache-2.0 OR MIT)
-tauri-codegen 2.7.4 (Apache-2.0 OR MIT)
-tauri-macros 2.7.4 (Apache-2.0 OR MIT)
+tauri 2.13.0 (Apache-2.0 OR MIT)
+tauri-codegen 2.8.1 (Apache-2.0 OR MIT)
+tauri-macros 2.8.1 (Apache-2.0 OR MIT)
 tauri-plugin-autostart 2.7.0 (Apache-2.0 OR MIT)
-tauri-plugin-dialog 2.8.4 (Apache-2.0 OR MIT)
-tauri-plugin-fs 2.7.1 (Apache-2.0 OR MIT)
-tauri-plugin-opener 2.7.2 (Apache-2.0 OR MIT)
+tauri-plugin-dialog 2.9.0 (Apache-2.0 OR MIT)
+tauri-plugin-fs 2.8.0 (Apache-2.0 OR MIT)
+tauri-plugin-opener 2.7.3 (Apache-2.0 OR MIT)
 tauri-plugin-single-instance 2.5.5 (Apache-2.0 OR MIT)
-tauri-runtime 2.12.2 (Apache-2.0 OR MIT)
-tauri-runtime-wry 2.12.3 (Apache-2.0 OR MIT)
-tauri-utils 2.10.2 (Apache-2.0 OR MIT)
+tauri-runtime 2.13.0 (Apache-2.0 OR MIT)
+tauri-runtime-wry 2.13.0 (Apache-2.0 OR MIT)
+tauri-utils 2.11.1 (Apache-2.0 OR MIT)
 time 0.3.55 (MIT OR Apache-2.0)
 time-core 0.1.9 (MIT OR Apache-2.0)
 time-macros 0.2.32 (MIT OR Apache-2.0)
-@tauri-apps/api 2.12.4 (Apache-2.0 OR MIT)
+pin-project-lite 0.2.17 (Apache-2.0 OR MIT)
+@tauri-apps/api 2.13.0 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 Apache License
                            Version 2.0, January 2004
@@ -6469,63 +6376,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-generic-array 0.14.7 (MIT)
---------------------------------------------------------------------------------
-The MIT License (MIT)
-
-Copyright (c) 2015 Bartłomiej Kamiński
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-================================================================================
 getrandom 0.3.4 (MIT OR Apache-2.0)
---------------------------------------------------------------------------------
-Copyright (c) 2018-2025 The rust-random Project Developers
-Copyright (c) 2014 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-================================================================================
 getrandom 0.4.3 (MIT OR Apache-2.0)
-getrandom 0.3.4 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Apache License
                         Version 2.0, January 2004
@@ -6730,6 +6582,36 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
+getrandom 0.3.4 (MIT OR Apache-2.0)
+--------------------------------------------------------------------------------
+Copyright (c) 2018-2025 The rust-random Project Developers
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
 getrandom 0.4.3 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -6760,8 +6642,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-hashbrown 0.12.3 (MIT OR Apache-2.0)
 hashbrown 0.17.1 (MIT OR Apache-2.0)
+hashbrown 0.12.3 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Copyright (c) 2016 Amanieu d'Antras
 
@@ -6850,30 +6732,6 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-hex 0.4.3 (MIT OR Apache-2.0)
---------------------------------------------------------------------------------
-Copyright (c) 2013-2014 The Rust Project Developers.
-Copyright (c) 2015-2020 The rust-hex Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-================================================================================
 html-to-image 1.11.11 (MIT)
 --------------------------------------------------------------------------------
 MIT License
@@ -6899,9 +6757,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-html5ever 0.39.0 (MIT OR Apache-2.0)
-markup5ever 0.39.0 (MIT OR Apache-2.0)
-web_atoms 0.2.6 (MIT OR Apache-2.0)
+html5ever 0.40.1 (MIT OR Apache-2.0)
+markup5ever 0.40.0 (MIT OR Apache-2.0)
+web_atoms 0.3.0 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Copyright (c) 2014 The html5ever Project Developers
 
@@ -7138,6 +6996,35 @@ limitations under the License.
 http 1.5.0 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Copyright (c) 2017 http-rs authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
+hybrid-array 0.4.16 (MIT OR Apache-2.0)
+--------------------------------------------------------------------------------
+Copyright (c) 2022-2026 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -7419,7 +7306,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-json-patch 4.2.0 (MIT/Apache-2.0)
+json-patch 5.0.0 (MIT/Apache-2.0)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -7444,7 +7331,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-jsonptr 0.7.1 (MIT OR Apache-2.0)
+jsonptr 0.8.2 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Apache License
                            Version 2.0, January 2004
@@ -7649,7 +7536,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-jsonptr 0.7.1 (MIT OR Apache-2.0)
+jsonptr 0.8.2 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -7892,8 +7779,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0)
+miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -7922,8 +7809,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0)
+miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -7951,8 +7838,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0)
+miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 --------------------------------------------------------------------------------
 Copyright 2013-2014 RAD Game Tools and Valve Software
 Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
@@ -7993,8 +7880,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-muda 0.20.0 (Apache-2.0 OR MIT)
-tray-icon 0.25.1 (MIT OR Apache-2.0)
+muda 0.22.2 (Apache-2.0 OR MIT)
+tray-icon 0.27.0 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -8019,7 +7906,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-muda 0.20.0 (Apache-2.0 OR MIT)
+muda 0.22.2 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 SPDXVersion: SPDX-2.1
 DataLicense: CC0-1.0
@@ -8548,10 +8435,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-phf 0.13.1 (MIT)
-phf_generator 0.13.1 (MIT)
-phf_macros 0.13.1 (MIT)
-phf_shared 0.13.1 (MIT)
+phf 0.14.0 (MIT)
+phf_generator 0.14.0 (MIT)
+phf_macros 0.14.0 (MIT)
+phf_shared 0.14.0 (MIT)
 --------------------------------------------------------------------------------
 The MIT License (MIT)
 
@@ -8974,7 +8861,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-rfd 0.17.2 (MIT)
+rfd 0.18.0 (MIT)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -9036,9 +8923,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-schemars 0.9.0 (MIT)
 schemars 0.8.22 (MIT)
-schemars 1.2.3 (MIT)
 schemars_derive 0.8.22 (MIT)
 --------------------------------------------------------------------------------
 MIT License
@@ -9362,7 +9247,6 @@ DEALINGS IN THE SOFTWARE.
 serialize-to-javascript 0.1.2 (MIT OR Apache-2.0)
 serialize-to-javascript-impl 0.1.2 (MIT OR Apache-2.0)
 siphasher 1.0.4 (MIT OR Apache-2.0)
-tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT)
 ureq 2.12.1 (MIT OR Apache-2.0)
 utf8_iter 1.1.0 (Apache-2.0 OR MIT)
 utf_types 1.0.0 (Apache-2.0 OR MIT)
@@ -9596,11 +9480,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-sha2 0.10.9 (MIT OR Apache-2.0)
+sha2 0.11.3 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
-Copyright (c) 2006-2009 Graydon Hoare
-Copyright (c) 2009-2013 Mozilla Foundation
+Copyright (c) 2016-2026 The RustCrypto Project Developers
 Copyright (c) 2016 Artyom Pavlov
+Copyright (c) 2009-2013 Mozilla Foundation
+Copyright (c) 2006-2009 Graydon Hoare
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -9970,7 +9855,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-string_cache 0.9.0 (MIT OR Apache-2.0)
+string_cache 0.11.0 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 Copyright (c) 2012-2013 Mozilla Foundation
 
@@ -10037,7 +9922,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-tao 0.37.2 (Apache-2.0)
+tao 0.38.0 (Apache-2.0)
 --------------------------------------------------------------------------------
 SPDXVersion: SPDX-2.1
 DataLicense: CC0-1.0
@@ -10059,17 +9944,17 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-tauri 2.12.5 (Apache-2.0 OR MIT)
-tauri-codegen 2.7.4 (Apache-2.0 OR MIT)
-tauri-macros 2.7.4 (Apache-2.0 OR MIT)
+tauri 2.13.0 (Apache-2.0 OR MIT)
+tauri-codegen 2.8.1 (Apache-2.0 OR MIT)
+tauri-macros 2.8.1 (Apache-2.0 OR MIT)
 tauri-plugin-autostart 2.7.0 (Apache-2.0 OR MIT)
-tauri-plugin-dialog 2.8.4 (Apache-2.0 OR MIT)
-tauri-plugin-fs 2.7.1 (Apache-2.0 OR MIT)
-tauri-plugin-opener 2.7.2 (Apache-2.0 OR MIT)
-tauri-runtime 2.12.2 (Apache-2.0 OR MIT)
-tauri-runtime-wry 2.12.3 (Apache-2.0 OR MIT)
-tauri-utils 2.10.2 (Apache-2.0 OR MIT)
-@tauri-apps/api 2.12.4 (Apache-2.0 OR MIT)
+tauri-plugin-dialog 2.9.0 (Apache-2.0 OR MIT)
+tauri-plugin-fs 2.8.0 (Apache-2.0 OR MIT)
+tauri-plugin-opener 2.7.3 (Apache-2.0 OR MIT)
+tauri-runtime 2.13.0 (Apache-2.0 OR MIT)
+tauri-runtime-wry 2.13.0 (Apache-2.0 OR MIT)
+tauri-utils 2.11.1 (Apache-2.0 OR MIT)
+@tauri-apps/api 2.13.0 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -10095,11 +9980,11 @@ SOFTWARE.
 
 ================================================================================
 tauri-plugin-autostart 2.7.0 (Apache-2.0 OR MIT)
-tauri-plugin-dialog 2.8.4 (Apache-2.0 OR MIT)
-tauri-plugin-fs 2.7.1 (Apache-2.0 OR MIT)
-tauri-plugin-opener 2.7.2 (Apache-2.0 OR MIT)
+tauri-plugin-dialog 2.9.0 (Apache-2.0 OR MIT)
+tauri-plugin-fs 2.8.0 (Apache-2.0 OR MIT)
+tauri-plugin-opener 2.7.3 (Apache-2.0 OR MIT)
 tauri-plugin-single-instance 2.5.5 (Apache-2.0 OR MIT)
-@tauri-apps/plugin-dialog 2.8.4 (MIT OR Apache-2.0)
+@tauri-apps/plugin-dialog 2.9.0 (MIT OR Apache-2.0)
 @tauri-apps/plugin-opener 2.7.2 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 SPDXVersion: SPDX-2.1
@@ -10203,21 +10088,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT)
---------------------------------------------------------------------------------
-Copyright (c) 2019 Daniel "Lokathor" Gee.
-
-This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
-
-2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
-
-3. This notice may not be removed or altered from any source distribution.
-
-================================================================================
 tokio 1.54.1 (MIT)
 --------------------------------------------------------------------------------
 MIT License
@@ -10274,7 +10144,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-tray-icon 0.25.1 (MIT OR Apache-2.0)
+tray-icon 0.27.0 (MIT OR Apache-2.0)
 --------------------------------------------------------------------------------
 SPDXVersion: SPDX-2.1
 DataLicense: CC0-1.0
@@ -11044,27 +10914,27 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-windows 0.62.2 (MIT OR Apache-2.0)
 windows 0.58.0 (MIT OR Apache-2.0)
+windows 0.62.2 (MIT OR Apache-2.0)
 windows-collections 0.3.2 (MIT OR Apache-2.0)
 windows-core 0.58.0 (MIT OR Apache-2.0)
 windows-core 0.62.2 (MIT OR Apache-2.0)
 windows-future 0.3.2 (MIT OR Apache-2.0)
 windows-implement 0.60.2 (MIT OR Apache-2.0)
 windows-implement 0.58.0 (MIT OR Apache-2.0)
-windows-interface 0.58.0 (MIT OR Apache-2.0)
 windows-interface 0.59.3 (MIT OR Apache-2.0)
+windows-interface 0.58.0 (MIT OR Apache-2.0)
 windows-link 0.2.1 (MIT OR Apache-2.0)
 windows-numerics 0.3.1 (MIT OR Apache-2.0)
 windows-registry 0.6.1 (MIT OR Apache-2.0)
-windows-result 0.2.0 (MIT OR Apache-2.0)
 windows-result 0.4.1 (MIT OR Apache-2.0)
-windows-strings 0.5.1 (MIT OR Apache-2.0)
+windows-result 0.2.0 (MIT OR Apache-2.0)
 windows-strings 0.1.0 (MIT OR Apache-2.0)
+windows-strings 0.5.1 (MIT OR Apache-2.0)
 windows-sys 0.48.0 (MIT OR Apache-2.0)
 windows-sys 0.61.2 (MIT OR Apache-2.0)
-windows-targets 0.48.5 (MIT OR Apache-2.0)
 windows-targets 0.52.6 (MIT OR Apache-2.0)
+windows-targets 0.48.5 (MIT OR Apache-2.0)
 windows-threading 0.2.1 (MIT OR Apache-2.0)
 windows-version 0.1.7 (MIT OR Apache-2.0)
 windows_x86_64_msvc 0.48.5 (MIT OR Apache-2.0)
@@ -11273,27 +11143,27 @@ Apache License
    limitations under the License.
 
 ================================================================================
-windows 0.62.2 (MIT OR Apache-2.0)
 windows 0.58.0 (MIT OR Apache-2.0)
+windows 0.62.2 (MIT OR Apache-2.0)
 windows-collections 0.3.2 (MIT OR Apache-2.0)
 windows-core 0.58.0 (MIT OR Apache-2.0)
 windows-core 0.62.2 (MIT OR Apache-2.0)
 windows-future 0.3.2 (MIT OR Apache-2.0)
 windows-implement 0.60.2 (MIT OR Apache-2.0)
 windows-implement 0.58.0 (MIT OR Apache-2.0)
-windows-interface 0.58.0 (MIT OR Apache-2.0)
 windows-interface 0.59.3 (MIT OR Apache-2.0)
+windows-interface 0.58.0 (MIT OR Apache-2.0)
 windows-link 0.2.1 (MIT OR Apache-2.0)
 windows-numerics 0.3.1 (MIT OR Apache-2.0)
 windows-registry 0.6.1 (MIT OR Apache-2.0)
-windows-result 0.2.0 (MIT OR Apache-2.0)
 windows-result 0.4.1 (MIT OR Apache-2.0)
-windows-strings 0.5.1 (MIT OR Apache-2.0)
+windows-result 0.2.0 (MIT OR Apache-2.0)
 windows-strings 0.1.0 (MIT OR Apache-2.0)
+windows-strings 0.5.1 (MIT OR Apache-2.0)
 windows-sys 0.48.0 (MIT OR Apache-2.0)
 windows-sys 0.61.2 (MIT OR Apache-2.0)
-windows-targets 0.48.5 (MIT OR Apache-2.0)
 windows-targets 0.52.6 (MIT OR Apache-2.0)
+windows-targets 0.48.5 (MIT OR Apache-2.0)
 windows-threading 0.2.1 (MIT OR Apache-2.0)
 windows-version 0.1.7 (MIT OR Apache-2.0)
 windows_x86_64_msvc 0.48.5 (MIT OR Apache-2.0)
@@ -11367,7 +11237,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-wry 0.57.1 (Apache-2.0 OR MIT)
+wry 0.58.2 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 MIT License
 
@@ -11392,7 +11262,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-wry 0.57.1 (Apache-2.0 OR MIT)
+wry 0.58.2 (Apache-2.0 OR MIT)
 --------------------------------------------------------------------------------
 SPDXVersion: SPDX-2.1
 DataLicense: CC0-1.0
@@ -11441,7 +11311,7 @@ freely, subject to the following restrictions:
 ================================================================================
 Also used, under the licence named beside each:
 alloc-stdlib 0.3.0 (BSD-3-Clause)
-selectors 0.38.0 (MPL-2.0)
+selectors 0.41.0 (MPL-2.0)
 webview2-com 0.39.1 (MIT)
 webview2-com-macros 0.8.1 (MIT)
 webview2-com-sys 0.39.1 (MIT)
