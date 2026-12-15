@@ -53,7 +53,7 @@ fn load(data_dir: &Path) -> Result<Vec<BackupInfo>> {
     let mut seen = HashSet::new();
     let mut snapshots = Vec::new();
     for item in items {
-        if snapshot_name(&item.file).is_some() && seen.insert(item.file.clone()) && dir(data_dir).join(&item.file).try_exists()? {
+        if snapshot_name(&item.file).is_some() && seen.insert(item.file.clone()) && dir(data_dir).join(&item.file).exists() {
             snapshots.push(item);
         }
     }
