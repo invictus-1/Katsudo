@@ -137,11 +137,15 @@ fn no_links(dir: &Path, file: &Path) -> bool {
 /// Removes the list of problems from Katsudō's data folder: its own three files and the folder, never whatever else
 /// is there. Run as administrator it doesn't go through a link, which anyone could have put there to lead it to a
 /// folder that isn't theirs. Without those rights a link is one the person made, to keep the folder on another drive.
+/// A `Problems` that is itself a link is never gone through: Katsudō writes nothing behind one, so only the link goes.
 /// Says whether the list is gone.
 fn forget_problems(data: &Path, admin: bool) -> bool {
     const FILES: [&str; 3] = ["problems.txt", "problems.tmp", "open.txt"];
     let dir = data.join("Problems");
     let gone = || FILES.iter().all(|f| std::fs::symlink_metadata(dir.join(f)).is_err());
+    if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_symlink()) && (!admin || no_links(data, &dir)) {
+        return std::fs::remove_dir(&dir).or_else(|_| std::fs::remove_file(&dir)).is_ok();
+    }
     if admin && !no_links(data, &dir.join(FILES[0])) {
         return gone();
     }
@@ -828,12 +832,15 @@ mod tests {
         // Not keeping the settings takes the link away, not what it leads to.
         fs::remove_dir_all(&data).unwrap();
         assert!(fs::symlink_metadata(&data).is_err() && other.join("Problems/theirs.txt").exists());
-        // The list's own folder is a link.
+        // The list's own folder is a link: only the link goes, with or without administrator rights.
         fill(&other);
         fs::create_dir_all(&data).unwrap();
-        link(&data.join("Problems"), &other.join("Problems"));
-        assert!(!forget_problems(&data, true));
-        assert!(other.join("Problems/problems.txt").exists());
+        for admin in [true, false] {
+            link(&data.join("Problems"), &other.join("Problems"));
+            assert!(forget_problems(&data, admin));
+            assert!(fs::symlink_metadata(data.join("Problems")).is_err());
+            assert!(other.join("Problems/problems.txt").exists() && other.join("Problems/open.txt").exists());
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 
