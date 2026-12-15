@@ -28,7 +28,7 @@ export function Backups({ dataDir }: { dataDir: string }) {
 
   const restore = async (b: BackupInfo) => {
     const ok = await ask(
-      `Restore the snapshot from ${dateTime(b.created_at)}? The current database is backed up first, so this can be undone. If it is damaged, the damaged file is kept instead.`,
+      `Restore the snapshot from ${dateTime(b.created_at)}? Its settings come back too: recording window titles and the sync folder go back to how they were then. The current database is backed up first, so this can be undone. If it is damaged, the damaged file is kept instead.`,
       { title: 'Restore backup', kind: 'warning', okLabel: `Restore ${dateTime(b.created_at)}`, cancelLabel: 'Cancel' },
     );
     if (!ok) return;

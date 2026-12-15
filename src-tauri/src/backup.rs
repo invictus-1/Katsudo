@@ -776,6 +776,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    /// Settings live in the database, so a snapshot brings its own back: what the restore
+    /// question now says. Titles on and a sync folder then, titles off and no folder today.
+    #[test]
+    fn a_restore_brings_back_the_snapshots_privacy_settings() {
+        let (data, db_path, mut conn) = scratch("settings");
+        crate::db::set_setting(&conn, "track_titles", "true").unwrap();
+        crate::db::set_setting(&conn, "sync_dir", "D:\\Made-up share").unwrap();
+        let then = run(&db_path, &data, "manual").unwrap();
+        crate::db::set_setting(&conn, "track_titles", "false").unwrap();
+        crate::db::set_setting(&conn, "sync_dir", "").unwrap();
+        restore(&mut conn, &db_path, &data, &then.file).unwrap();
+        assert!(crate::db::get_bool(&conn, "track_titles", false));
+        assert_eq!(crate::db::get_setting(&conn, "sync_dir").as_deref(), Some("D:\\Made-up share"));
+        // And the recorder, which reads them again after a restore, follows.
+        assert!(crate::tracker::Control::from_settings(&conn).track_titles.load(std::sync::atomic::Ordering::Relaxed));
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
     /// Trying one snapshot after another used to push out what there was before the first.
     #[test]
     fn many_restores_in_a_row_keep_what_there_was_before_the_first() {
