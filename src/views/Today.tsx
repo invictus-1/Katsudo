@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { api, type DayView } from '../api';
 import { Button, KeyboardHeatmap, Panel, StatTile, UsageList } from '../ds/katsudo';
 import { bytes, formatCount, formatDuration, longDay, todayIso, useData, weekdayName } from '../lib';
@@ -22,8 +23,18 @@ export function Today({ theme, bootedAt }: { theme: ThemeId; bootedAt: number | 
   const { data, error } = useData(() => api.day(day), [day], 10000);
   const keys = useData(() => api.keys(day, day), [day], 15000);
   if (error) return <div className="page"><p className="error">{error}</p></div>;
-  if (!data) return <div className="page" />;
+  if (!data) return <Opening />;
   return <TodayBody data={data} theme={theme} keys={keys.data} bootedAt={bootedAt} />;
+}
+
+/** A slow start shouldn't look like an empty day: after a short wait, a quiet line says today is still opening. */
+function Opening() {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLate(true), 700);
+    return () => window.clearTimeout(t);
+  }, []);
+  return <div className="page">{late && <p className="text-body muted" role="status">Opening today…</p>}</div>;
 }
 
 function TodayBody({ data, theme, keys, bootedAt }: { data: DayView; theme: ThemeId; keys: Record<string, number> | null; bootedAt: number | null }) {
