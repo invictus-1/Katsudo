@@ -832,6 +832,25 @@ struct ImportStatus {
     last: Option<ImportOutcome>,
 }
 
+// Keep a running transfer on one side of a restore. A sync chooses its folder
+// before opening the database, and imports have their own write connection.
+static TRANSFER: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn transfer() -> anyhow::Result<std::sync::RwLockReadGuard<'static, ()>> {
+    TRANSFER.try_read().map_err(|_| anyhow::anyhow!("A restore is in progress. Try again when it finishes."))
+}
+
+#[test]
+fn restore_cannot_change_the_database_under_a_sync() {
+    let sync = transfer().unwrap();
+    assert!(TRANSFER.try_write().is_err());
+    drop(sync);
+    let restore = TRANSFER.try_write().unwrap();
+    assert!(transfer().is_err());
+    drop(restore);
+    assert!(transfer().is_ok());
+}
+
 /// One import at a time. Progress goes out as `import-progress` and is kept for
 /// `import_status`; the outcome goes out as `import-finished` and is kept too.
 fn run_import_job(
@@ -841,6 +860,7 @@ fn run_import_job(
     job: impl FnOnce(&import::Ctx) -> anyhow::Result<Vec<import::Stat>>,
     cleanup: impl FnOnce(),
 ) -> anyhow::Result<Vec<import::Stat>> {
+    let _transfer = transfer()?;
     if s.import_busy.swap(true, Ordering::SeqCst) {
         return Err(anyhow::anyhow!("Another import is running."));
     }
@@ -1026,7 +1046,10 @@ fn get_pcs(state: State<AppState>) -> CmdResult<Pcs> {
 #[tauri::command]
 async fn export_pc(state: State<'_, AppState>, path: String) -> CmdResult<()> {
     let s = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || backup::export_to(&s.db_path, &PathBuf::from(path)))
+    tauri::async_runtime::spawn_blocking(move || {
+        let _transfer = transfer()?;
+        backup::export_to(&s.db_path, &PathBuf::from(path))
+    })
         .await
         .map_err(err)?
         .map_err(err)
@@ -1040,6 +1063,7 @@ async fn remove_pc(state: State<'_, AppState>, device: String) -> CmdResult<()> 
     }
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        let _transfer = transfer()?;
         backup::run(&s.db_path, &s.data_dir, "pre-import")?;
         {
             let conn = s.write.lock().unwrap();
@@ -1071,6 +1095,7 @@ async fn remove_pc(state: State<'_, AppState>, device: String) -> CmdResult<()> 
 /// changed since it was last brought in. Katsudō sends nothing anywhere; whatever keeps the
 /// folder in step (OneDrive, a NAS, a USB stick) carries the files.
 fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
+    let _transfer = transfer()?;
     let (dir, own) = {
         let conn = s.read.lock().unwrap();
         (db::get_setting(&conn, "sync_dir").filter(|d| !d.is_empty()), import::katsudo::identity(&conn))
@@ -1262,6 +1287,7 @@ async fn backup_now(state: State<'_, AppState>) -> CmdResult<backup::BackupInfo>
 async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<Option<String>> {
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _exclusive = TRANSFER.try_write().map_err(|_| anyhow::anyhow!("Wait for the current transfer to finish and then restore again."))?;
         let mut conn = s.write.lock().map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let done = backup::restore(&mut conn, &s.db_path, &s.data_dir, &file).inspect_err(|e| trouble::failed(Problem::Restore, e));
         // Whatever happened, the tracker must not trust the ids it remembers.
