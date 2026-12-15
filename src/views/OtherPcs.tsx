@@ -54,12 +54,13 @@ export function OtherPcs({ onImported }: { onImported: () => void }) {
   return (
     <Panel title="Your PCs">
       <div className="pcs">
+        <p className="text-small faint">Exports and sync files contain the whole database, including settings, recorded titles and imported history. Anyone with the file can read it.</p>
         <div className="pcs-row">
           <div>
             <div className="text-strong">This PC · {p.this.name}</div>
             <div className="text-small faint">{range(p.this.first_day, p.this.last_day)}</div>
           </div>
-          <Button size="sm" onClick={exportThis} disabled={!!busy}>Export this PC…</Button>
+          <Button size="sm" onClick={exportThis} disabled={!!busy}>Export database…</Button>
         </div>
 
         <div className="pcs-row">

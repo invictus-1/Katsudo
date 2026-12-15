@@ -116,6 +116,42 @@ pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Resul
     Ok(stats)
 }
 
+// A sync file is a full snapshot. Only resolve names actually referenced by
+// this PC's own rows. An unrelated third PC may also be in that snapshot.
+fn names_for(src: &Connection, ids: &str) -> Result<(String, String)> {
+    let mut apps = format!("SELECT id, key, name, path FROM app WHERE id IN (
+        SELECT ref FROM segment WHERE lane = 1 AND source IN ({ids})
+        UNION SELECT app_id FROM segment WHERE app_id IS NOT NULL AND source IN ({ids})
+        UNION SELECT app_id FROM input_hour WHERE source IN ({ids})");
+    if super::has_table(src, "rhythm_session") {
+        apps.push_str(" UNION SELECT app_id FROM rhythm_session");
+        if src.prepare("SELECT 1 FROM pragma_table_info('rhythm_session') WHERE name = 'source'")?.exists([])? {
+            apps.push_str(" WHERE source = 1");
+        }
+    }
+    apps.push(')');
+    let titles = format!("SELECT id, text FROM title WHERE id IN (
+        SELECT ref FROM segment WHERE lane IN (2, 3) AND source IN ({ids}))");
+    Ok((apps, titles))
+}
+
+#[test]
+fn another_pcs_private_labels_do_not_follow_an_import() -> Result<()> {
+    let c = Connection::open_in_memory()?;
+    crate::db::migrate(&c)?;
+    c.execute_batch("INSERT INTO title VALUES (1,'day'),(2,'not shared'),(3,'tag'),(4,'unused');
+        INSERT INTO app VALUES (1,'a','A',NULL),(2,'b','B',NULL),(3,'c','C',NULL);
+        INSERT INTO segment (lane,start,end,ref,app_id,source) VALUES
+        (1,1,2,1,NULL,1),(2,1,2,1,3,1),(2,2,3,2,2,2),(3,2,3,3,NULL,1);")?;
+    let (apps, titles) = names_for(&c, "1")?;
+    for sql in [apps, titles] {
+        let mut rows = c.prepare(&sql)?.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.sort();
+        assert_eq!(rows, [1, 3]);
+    }
+    Ok(())
+}
+
 fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<Vec<Stat>> {
     let (id, name) = identity(src);
     if id == identity(tx).0 {
@@ -147,13 +183,14 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
     }
     let ids = in_list(&sources.keys().copied().collect::<Vec<_>>());
 
+    let (app_names, title_names) = names_for(src, &ids)?;
     // Apps and window titles, matched by key and text.
     ctx.report("Matching apps", 0, 1)?;
     let mut apps: HashMap<i64, i64> = HashMap::new();
     {
         let mut ins = tx.prepare("INSERT OR IGNORE INTO app (key, name, path) VALUES (?1, ?2, ?3)")?;
         let mut get = tx.prepare("SELECT id FROM app WHERE key = ?1")?;
-        copy(src, "SELECT id, key, name, path FROM app", ctx, "Matching apps", |r| {
+        copy(src, &app_names, ctx, "Matching apps", |r| {
             let key: String = r.get(1)?;
             ins.execute(params![key, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?])?;
             apps.insert(r.get(0)?, get.query_row([&key], |x| x.get(0))?);
@@ -164,7 +201,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
     {
         let mut ins = tx.prepare("INSERT OR IGNORE INTO title (text) VALUES (?1)")?;
         let mut get = tx.prepare("SELECT id FROM title WHERE text = ?1")?;
-        copy(src, "SELECT id, text FROM title", ctx, "Matching windows", |r| {
+        copy(src, &title_names, ctx, "Matching windows", |r| {
             let text: String = r.get(1)?;
             ins.execute([&text])?;
             titles.insert(r.get(0)?, get.query_row([&text], |x| x.get(0))?);
