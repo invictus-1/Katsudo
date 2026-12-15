@@ -140,7 +140,33 @@ fn error_number(e: &anyhow::Error) -> Option<i32> {
 
 /// Whether this runs with an administrator's rights. Katsudō Setup never asks for them, but someone can start it that way.
 fn admin() -> bool {
-    unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() }
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return removal_needs_guards(None);
+        }
+        let mut e = TOKEN_ELEVATION::default();
+        let mut len = 0;
+        let read = GetTokenInformation(token, TokenElevation, Some(std::ptr::addr_of_mut!(e).cast()),
+            std::mem::size_of_val(&e) as u32, &mut len);
+        let _ = CloseHandle(token);
+        removal_needs_guards(read.ok().map(|_| e.TokenIsElevated != 0))
+    }
+}
+
+fn removal_needs_guards(elevated: Option<bool>) -> bool {
+    // Unknown rights must never relax the uninstaller's path checks.
+    elevated.unwrap_or(true)
+}
+
+#[test]
+fn an_unknown_token_keeps_the_stricter_removal_checks() {
+    assert!(removal_needs_guards(None));
+    assert!(removal_needs_guards(Some(true)));
+    assert!(!removal_needs_guards(Some(false)));
 }
 
 /// Every folder from `dir` down to `file` is a real one, not a link to somewhere else.
