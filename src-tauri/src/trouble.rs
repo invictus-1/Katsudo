@@ -46,7 +46,7 @@ fn quiet_days(problem: Problem) -> i64 {
     use Problem::*;
     match problem {
         // Only when someone does something.
-        Import | ImportWeb | ImportDates | Restore | Counter | Autostart | UpdateInstall | UpdateRefused => 1,
+        Import | ImportWeb | ImportDates | Export | RemovePc | Restore | Counter | Autostart | UpdateInstall | UpdateRefused => 1,
         _ => 7,
     }
 }
@@ -314,6 +314,15 @@ mod windows {
 mod tests {
     use super::*;
     use anyhow::Context;
+
+    #[test]
+    fn failed_transfers_only_note_a_code_once_a_day() {
+        for problem in [Problem::Export, Problem::RemovePc] {
+            assert_eq!(quiet_days(problem), 1);
+            let failed = anyhow::anyhow!("Sample PC and private title");
+            assert_eq!(number(failed.as_ref()), Detail::None);
+        }
+    }
 
     #[test]
     fn an_error_gives_its_number_only() {

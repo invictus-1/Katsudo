@@ -1050,9 +1050,10 @@ async fn export_pc(state: State<'_, AppState>, path: String) -> CmdResult<()> {
         let _transfer = transfer()?;
         backup::export_to(&s.db_path, &PathBuf::from(path))
     })
-        .await
-        .map_err(err)?
-        .map_err(err)
+    .await
+    .map_err(err)?
+    .inspect_err(|e| trouble::failed(Problem::Export, e))
+    .map_err(err)
 }
 
 /// Forget another PC's history (its file, if any, is left alone).
@@ -1088,6 +1089,7 @@ async fn remove_pc(state: State<'_, AppState>, device: String) -> CmdResult<()> 
     })
     .await
     .map_err(err)?
+    .inspect_err(|e| trouble::failed_db(Problem::RemovePc, e))
     .map_err(err)
 }
 

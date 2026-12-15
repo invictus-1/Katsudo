@@ -44,6 +44,9 @@ crate::problems! {
     ImportDates = 32, "Importing", "Some entries had a date Katsudō can't read, so they were left out.", "Look for a newer Katsudō, then import again.";
     Sync = 33, "The sync folder", "It couldn't be read or written.", "Check that the folder is still there and that its drive is connected.";
 
+    Export = 34, "Other PCs", "This PC's history couldn't be exported.", "Check the destination and available space, then export again.";
+    RemovePc = 35, "Other PCs", "Another PC's history couldn't be removed.", "Wait for any import or restore to finish and try again.";
+
     Hook = 40, "Counting keys and clicks", "Windows didn't let Katsudō listen for them, so they weren't counted.", "Quit Katsudō from the tray and open it again. An antivirus may have stopped it.";
     Counter = 41, "Counting in apps run as administrator", "The counter couldn't be added or removed.", "Try the switch again. An antivirus may have stopped it.";
     Overlay = 42, "The overlay for streams", "Its address on this PC is in use by another program.", "Close the other program, or restart your PC.";
