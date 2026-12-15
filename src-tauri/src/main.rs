@@ -580,6 +580,31 @@ fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
     })
 }
 
+fn save_tracking(conn: &Connection, c: &tracker::Control, key: &str, value: &str) -> anyhow::Result<()> {
+    let flag = match key {
+        "track_titles" => &c.track_titles,
+        "track_input" => &c.track_input,
+        _ => anyhow::bail!("Unknown recording preference."),
+    };
+    if !matches!(value, "true" | "false") { anyhow::bail!("Choose on or off."); }
+    db::set_setting(conn, key, value)?;
+    flag.store(value == "true", Ordering::SeqCst);
+    Ok(())
+}
+
+#[test]
+fn a_refused_change_cannot_silently_turn_recording_on() -> anyhow::Result<()> {
+    let conn = Connection::open_in_memory()?;
+    db::migrate(&conn)?;
+    let control = tracker::Control::from_settings(&conn);
+    save_tracking(&conn, &control, "track_titles", "false")?;
+    conn.execute_batch("PRAGMA query_only = ON;")?;
+    assert!(save_tracking(&conn, &control, "track_titles", "true").is_err());
+    assert!(!control.track_titles.load(Ordering::SeqCst));
+    assert!(!db::get_bool(&conn, "track_titles", true));
+    Ok(())
+}
+
 #[tauri::command]
 fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<()> {
     let c = &state.0.control;
@@ -588,8 +613,10 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
             let m: u64 = value.parse().map_err(err)?;
             c.idle_threshold_secs.store(m.clamp(1, 60) * 60, Ordering::Relaxed);
         }
-        "track_titles" => c.track_titles.store(value == "true", Ordering::Relaxed),
-        "track_input" => c.track_input.store(value == "true", Ordering::Relaxed),
+        "track_titles" | "track_input" => {
+            let conn = state.0.write.lock().map_err(err)?;
+            return save_tracking(&conn, c, &key, &value).inspect_err(|e| trouble::failed_db(Problem::Save, e)).map_err(err);
+        }
         "presence_aware" => c.presence_aware.store(value == "true", Ordering::Relaxed),
         "update_auto" => {
             // Turned off: what the last check found is not brought up again.

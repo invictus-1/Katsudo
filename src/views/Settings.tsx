@@ -17,6 +17,21 @@ export function SettingsView({ status, appearance, onAppearance }: {
   onAppearance: (a: Appearance) => void;
 }) {
   const { data } = useData(api.settings, []);
+  type Recording = 'track_titles' | 'track_input';
+  const [saved, setSaved] = useState<Partial<Record<Recording, boolean>>>({});
+  const [saving, setSaving] = useState(false);
+  const record = async (key: Recording, value: boolean) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await api.setSetting(key, String(value));
+      setSaved((old) => ({ ...old, [key]: value }));
+    } catch {
+      // The API reports the failure. Keep showing the last confirmed setting.
+    } finally {
+      setSaving(false);
+    }
+  };
   const autostartData = useData(api.autostart, []);
   const adminData = useData(api.admin, []);
   const [adminNote, setAdminNote] = useState<string | null>(null);
@@ -130,16 +145,16 @@ export function SettingsView({ status, appearance, onAppearance }: {
             <Switch defaultChecked={autostart.data} label="Start with Windows"
               hint="Opens in the tray when you sign in, so no day goes untracked. Closing the window keeps it running."
               onChange={(v) => api.setAutostart(v).catch(() => autostart.reload())} />
-            <Switch defaultChecked={data.track_input} label="Count keys and clicks"
+            <Switch disabled={saving} checked={saved.track_input ?? data.track_input} label="Count keys and clicks"
               hint="Counts presses per key and per app. Never records what you type or in what order."
-              onChange={(v) => api.setSetting('track_input', String(v))} />
+              onChange={(v) => record('track_input', v)} />
             <Switch checked={admin.data.wanted} label="Count in apps run as administrator" hint={adminHint} onChange={setAdmin} />
             <Switch defaultChecked={data.presence_aware} label="Calls and videos count as present"
               hint="While the microphone or camera is in use, or a video keeps the screen on, you aren't marked away for not typing. Break nudges wait for calls to end."
               onChange={(v) => api.setSetting('presence_aware', String(v))} />
-            <Switch defaultChecked={data.track_titles} label="Record window titles"
+            <Switch disabled={saving} checked={saved.track_titles ?? data.track_titles} label="Record window titles"
               hint="Off: only app names are stored, and the Documents lane stays empty."
-              onChange={(v) => api.setSetting('track_titles', String(v))} />
+              onChange={(v) => record('track_titles', v)} />
             <div className="setting-row">
               <div>
                 <div className="text-body">Count as away after</div>
