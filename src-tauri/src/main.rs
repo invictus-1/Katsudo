@@ -57,25 +57,19 @@ fn take_settings_request() -> bool {
 macro_rules! save_placement {
     ($app:expr, $w:expr) => {{
         let w = $w;
-        let max = w.is_maximized().unwrap_or(false);
-        let min = w.is_minimized().unwrap_or(false);
-        let mut p = saved_placement($app);
-        if !max && !min {
-            if let (Ok(pos), Ok(size)) = (w.outer_position(), w.inner_size()) {
-                if size.width > 0 && size.height > 0 {
-                    p = Some(Placement { x: pos.x, y: pos.y, w: size.width, h: size.height, max: false });
+        #[cfg(windows)]
+        if let Ok(hwnd) = w.hwnd() {
+            let state = $app.state::<AppState>();
+            if let Some((p, minimized)) = normal_bounds(hwnd.0) {
+                let screen = w.available_monitors().unwrap_or_default().into_iter()
+                    .find(|m| Desk::new(m).contains(p)).and_then(|m| m.name().cloned()).unwrap_or_default();
+                if let Ok(conn) = state.0.write.lock() {
+                    let _ = conn.execute("INSERT OR REPLACE INTO meta (key,value) VALUES
+                        ('setting.window',?1), ('setting.window_min',?2), ('setting.window_display',?3),
+                        ('setting.title_bar',?4)", params![p.text(), minimized.to_string(), screen,
+                            format!("#{:06x}", TITLE_BAR.load(Ordering::Relaxed))]);
                 }
             }
-        }
-        if let Some(mut p) = p {
-            if !min {
-                p.max = max;
-            }
-            let state = $app.state::<AppState>();
-            if let Ok(conn) = state.0.write.lock() {
-                let _ = db::set_setting(&conn, "window", &p.text());
-                let _ = db::set_setting(&conn, "title_bar", &format!("#{:06x}", TITLE_BAR.load(Ordering::Relaxed)));
-            };
         }
     }};
 }
@@ -1394,7 +1388,11 @@ const UNLOAD_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 /// Show the main window, creating it if it was never made (started in the tray) or was unloaded.
 /// Building a webview waits on the main thread, so it is done from a thread of its own.
 fn show_main(app: &AppHandle) {
-    SHOWN.fetch_add(1, Ordering::SeqCst);
+    open_main(app, false);
+}
+
+fn open_main(app: &AppHandle, cold: bool) {
+    let request = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(w) = app.get_webview_window("main") {
         if !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false) {
             let _ = w.emit("katsudo-opened", ());
@@ -1412,7 +1410,6 @@ fn show_main(app: &AppHandle) {
         let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else { return };
         match tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build()) {
             Ok(w) => {
-                restore_placement(&app, &w);
                 if let Some(c) = saved_title_bar(&app) {
                     TITLE_BAR.store(c, Ordering::Relaxed);
                 }
@@ -1426,8 +1423,10 @@ fn show_main(app: &AppHandle) {
                         }
                     });
                 }
-                let _ = w.show();
-                let _ = w.set_focus();
+                if restore_placement(&app, &w, cold && SHOWN.load(Ordering::SeqCst) == request).is_none() {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
             }
             Err(_) => trouble::no_window(),
         }
@@ -1464,22 +1463,96 @@ fn saved_placement(app: &AppHandle) -> Option<Placement> {
     Placement::parse(&v)
 }
 
-/// Put a freshly built (still hidden) main window back where it was. A position that is no
-/// longer on any screen (a monitor unplugged since) keeps the size but lets Windows place it.
-fn restore_placement(app: &AppHandle, w: &tauri::WebviewWindow) {
-    let Some(p) = saved_placement(app) else { return };
-    let on_screen = w.available_monitors().unwrap_or_default().iter().any(|m| {
-        let (mp, ms) = (m.position(), m.size());
-        let (cx, cy) = (p.x + p.w as i32 / 2, p.y + 20);
-        cx >= mp.x && cx < mp.x + ms.width as i32 && cy >= mp.y && cy < mp.y + ms.height as i32
-    });
-    if on_screen {
-        let _ = w.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+struct Desk {
+    x: i32, y: i32, w: u32, h: u32, scale: f64,
+}
+
+impl Desk {
+    fn new(m: &tauri::Monitor) -> Self {
+        // WINDOWPLACEMENT uses workspace coordinates, including for left taskbars.
+        Self { x: m.position().x, y: m.position().y, w: m.work_area().size.width,
+            h: m.work_area().size.height, scale: m.scale_factor() }
     }
-    let _ = w.set_size(tauri::PhysicalSize::new(p.w, p.h));
-    if p.max {
-        let _ = w.maximize();
+    fn contains(&self, p: Placement) -> bool {
+        p.w > 0 && p.h > 0 && p.x >= self.x && p.y >= self.y &&
+            i64::from(p.x) + i64::from(p.w) <= i64::from(self.x) + i64::from(self.w) &&
+            i64::from(p.y) + i64::from(p.h) <= i64::from(self.y) + i64::from(self.h)
     }
+    fn fit(&self, mut p: Placement, frame: (u32, u32), center: bool) -> (Placement, f64) {
+        let zoom = self.scale.min(self.w.saturating_sub(frame.0) as f64 / 960.)
+            .min(self.h.saturating_sub(frame.1) as f64 / 600.);
+        let here = self.contains(p) && !center;
+        p.w = p.w.max((960. * zoom).ceil() as u32 + frame.0).min(self.w);
+        p.h = p.h.max((600. * zoom).ceil() as u32 + frame.1).min(self.h);
+        let dx = (self.w - p.w) as i32;
+        let dy = (self.h - p.h) as i32;
+        p.x = self.x.saturating_add(if here { p.x.saturating_sub(self.x).min(dx) } else { dx / 2 });
+        p.y = self.y.saturating_add(if here { p.y.saturating_sub(self.y).min(dy) } else { dy / 2 });
+        (p, zoom)
+    }
+}
+
+#[test]
+fn restored_window_fits_the_work_area_and_reads_old_sizes() {
+    let left = Desk { x: -1920, y: 0, w: 1920, h: 1040, scale: 1.0 };
+    let p = Placement::parse("-1600 40 1280 820 1").unwrap();
+    assert_eq!(left.fit(p, (16, 39), false).0, p);
+    let main = Desk { x: 0, y: 0, w: 1024, h: 680, scale: 1.5 };
+    let (fit, scale) = main.fit(p, (16, 39), true);
+    assert!(main.contains(fit) && fit.max && scale < 1.5);
+    assert!(!main.contains(Placement { x: i32::MAX, w: u32::MAX, ..p }));
+}
+
+#[cfg(windows)]
+fn normal_bounds(handle: *mut std::ffi::c_void) -> Option<(Placement, bool)> {
+    use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
+    let mut native = WINDOWPLACEMENT::default();
+    native.length = std::mem::size_of_val(&native) as u32;
+    unsafe { GetWindowPlacement(HWND(handle), &mut native) }.ok()?;
+    let r = native.rcNormalPosition;
+    Some((Placement { x: r.left, y: r.top, w: r.right.checked_sub(r.left)?.try_into().ok()?,
+        h: r.bottom.checked_sub(r.top)?.try_into().ok()?,
+        max: native.showCmd == SW_SHOWMAXIMIZED.0 as u32 || native.flags.0 & WPF_RESTORETOMAXIMIZED.0 != 0 },
+        native.showCmd == SW_SHOWMINIMIZED.0 as u32))
+}
+
+fn restore_placement(app: &AppHandle, w: &tauri::WebviewWindow, cold: bool) -> Option<()> {
+    #[cfg(windows)] {
+        use windows::Win32::{Foundation::{HWND, RECT}, UI::WindowsAndMessaging::*};
+        let old = saved_placement(app);
+        let (screen, min) = {
+            let state = app.state::<AppState>();
+            let conn = state.0.read.lock().ok()?;
+            (db::get_setting(&conn, "window_display"), cold && db::get_bool(&conn, "window_min", false))
+        };
+        let outer = w.outer_size().ok()?;
+        let inner = w.inner_size().ok()?;
+        let frame = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
+        let mut p = old.unwrap_or(Placement { x: 0, y: 0, w: outer.width, h: outer.height, max: false });
+        if screen.is_none() && old.is_some() {
+            // Previous versions saved the inner size.
+            p.w = p.w.saturating_add(frame.0);
+            p.h = p.h.saturating_add(frame.1);
+        }
+        let here = w.available_monitors().ok()?.into_iter().find(|m| old.is_some() && Desk::new(m).contains(p)
+            && screen.as_ref().is_none_or(|name| name.is_empty() || m.name() == Some(name)));
+        let center = here.is_none();
+        let area = Desk::new(&here.or_else(|| w.primary_monitor().ok().flatten())?);
+        let (p, scale) = area.fit(p, frame, center);
+        if scale <= 0. { return None; }
+        let _ = w.set_min_size(Some(tauri::PhysicalSize::new((960. * scale) as u32, (600. * scale) as u32)));
+        if scale < area.scale { let _ = w.set_zoom(scale / area.scale); }
+        let mut native = WINDOWPLACEMENT::default();
+        native.length = std::mem::size_of_val(&native) as u32;
+        native.rcNormalPosition = RECT { left: p.x, top: p.y, right: p.x.checked_add(p.w as i32)?, bottom: p.y.checked_add(p.h as i32)? };
+        native.showCmd = (if min { SW_SHOWMINIMIZED } else if p.max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }).0 as u32;
+        if min && p.max { native.flags = WPF_RESTORETOMAXIMIZED; }
+        unsafe { SetWindowPlacement(HWND(w.hwnd().ok()?.0), &native) }.ok()?;
+        if !min { let _ = w.set_focus(); }
+        return Some(());
+    }
+    #[cfg(not(windows))]
+    None
 }
 
 /// The main window's title bar, 0xRRGGBB: the background of the era showing. Starts as Night
@@ -1979,12 +2052,7 @@ fn main() {
             if is_installed_copy() && elevation::is_elevated() && elevation::outdated() {
                 std::thread::spawn(elevation::drop_old_task);
             }
-            listen_for_quit(app.handle().clone());
-            // Started at sign-in, the window isn't made at all until it is opened; otherwise show it.
-            if !std::env::args().any(|a| a == MINIMIZED_ARG) {
-                WANT_SETTINGS.store(std::env::args().any(|a| a == SETTINGS_ARG), Ordering::SeqCst);
-                show_main(app.handle());
-            }
+
 
             // KATSUDO_DEMO=1 (with KATSUDO_DATA_DIR pointing at scripts/demo-data.py's output) only
             // shows what is there: nothing is recorded, so your own activity never mixes in.
@@ -2019,6 +2087,12 @@ fn main() {
                 import_cancel: AtomicBool::new(false),
                 scan_copy: Mutex::new(None),
             })));
+            listen_for_quit(app.handle().clone());
+            // Started at sign-in, the window isn't made at all until it is opened; otherwise show it.
+            if !std::env::args().any(|a| a == MINIMIZED_ARG) {
+                WANT_SETTINGS.store(std::env::args().any(|a| a == SETTINGS_ARG), Ordering::SeqCst);
+                open_main(app.handle(), !WANT_SETTINGS.load(Ordering::SeqCst));
+            }
             // A sync folder, if set, is synced in the background, and the daily update check runs
             // unless turned off (neither in demo mode, which records nothing).
             if !demo {
