@@ -1519,6 +1519,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "windows 0.58.0",
+ "windows-sys 0.61.2",
  "winreg 0.52.0",
 ]
 
