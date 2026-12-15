@@ -469,19 +469,44 @@ fn wal(db: &Path) -> PathBuf {
 
 /// A free name beside the database for a damaged one. Nothing ever deletes these: they may hold hours
 /// that no snapshot has.
-fn damaged_name(data_dir: &Path) -> PathBuf {
-    let stem = format!("katsudo-damaged-{}", Local::now().format("%Y%m%d-%H%M%S"));
-    (1..).map(|n| data_dir.join(if n == 1 { format!("{stem}.db") } else { format!("{stem}-{n}.db") })).find(|p| !p.exists()).expect("a free name")
+fn damaged_name(data_dir: &Path) -> Result<PathBuf> {
+    unused_pair(data_dir, &format!("katsudo-damaged-{}", Local::now().format("%Y%m%d-%H%M%S")))
 }
 
-/// A damaged database copied as it is, while it's open. SQLite can't make a snapshot of one.
+fn unused_pair(data_dir: &Path, stem: &str) -> Result<PathBuf> {
+    for n in 1..=10000 {
+        let path = data_dir.join(if n == 1 { format!("{stem}.db") } else { format!("{stem}-{n}.db") });
+        if !path.try_exists()? && !wal(&path).try_exists()? {
+            return Ok(path);
+        }
+    }
+    Err(anyhow!("Couldn't reserve a place for the damaged database."))
+}
+
+#[test]
+fn a_log_without_its_database_still_owns_its_name() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("katsudo-spare-{}", Local::now().timestamp_micros()));
+    std::fs::create_dir(&dir)?;
+    std::fs::write(dir.join("day.db-wal"), b"uncommitted")?;
+    assert_eq!(unused_pair(&dir, "day")?, dir.join("day-2.db"));
+    Ok(())
+}
+
+/// Never truncate an older recovery file. If a log cannot be inspected, do
+/// not proceed as though it were absent.
 fn copy_damaged(db_path: &Path, data_dir: &Path) -> Result<PathBuf> {
-    let kept = damaged_name(data_dir);
-    let copied = std::fs::copy(db_path, &kept).and_then(|_| if std::fs::metadata(wal(db_path)).is_ok_and(|m| m.len() > 0) { std::fs::copy(wal(db_path), wal(&kept)).map(|_| ()) } else { Ok(()) });
+    fn preserve(from: &Path, to: &Path) -> std::io::Result<()> {
+        let mut source = std::fs::File::open(from)?;
+        let mut output = std::fs::File::create_new(to)?;
+        std::io::copy(&mut source, &mut output)?;
+        output.sync_all()
+    }
+    let kept = damaged_name(data_dir)?;
+    let log = wal(db_path);
+    let has_log = log.try_exists()? && log.metadata()?.len() > 0;
+    let copied = preserve(db_path, &kept).and_then(|_| if has_log { preserve(&log, &wal(&kept)) } else { Ok(()) });
     if let Err(e) = copied {
-        let _ = std::fs::remove_file(&kept);
-        let _ = std::fs::remove_file(wal(&kept));
-        let text = format!("The database is damaged. Katsudō keeps a copy of it before it restores, and that copy couldn't be made, so nothing was changed. Check that the disk isn't full. ({e})");
+        let text = format!("Katsudō couldn't finish saving a copy of the damaged database, so it wasn't restored. An incomplete copy may remain. Check that the disk isn't full. ({e})");
         return Err(anyhow::Error::from(e).context(text));
     }
     Ok(kept)
@@ -525,7 +550,7 @@ fn made_ready(data_dir: &Path, file: &str) -> Result<Staged> {
 /// damaged file stays beside it under another name, which is the answer.
 pub fn replace_damaged(db_path: &Path, data_dir: &Path, file: &str) -> Result<PathBuf> {
     let new = made_ready(data_dir, file)?;
-    swap(db_path, &new.path, &damaged_name(data_dir)).inspect_err(|_| new.discard())
+    damaged_name(data_dir).and_then(|kept| swap(db_path, &new.path, &kept)).inspect_err(|_| new.discard())
 }
 
 /// `new` becomes the database, and what was there becomes `kept`, with its newest changes. All or nothing.
@@ -536,11 +561,11 @@ fn swap(db_path: &Path, new: &Path, kept: &Path) -> Result<PathBuf> {
     let (mut moved, mut moved_wal) = (false, false);
     let mut steps = || -> std::io::Result<()> {
         // Before the new one is there: these changes must never be applied to it.
-        if wal(db_path).exists() {
+        if wal(db_path).try_exists()? {
             std::fs::rename(wal(db_path), wal(kept))?;
             moved_wal = true;
         }
-        if !linked && db_path.exists() {
+        if !linked && db_path.try_exists()? {
             std::fs::rename(db_path, kept)?;
             moved = true;
         }
