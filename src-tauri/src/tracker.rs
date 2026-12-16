@@ -122,7 +122,15 @@ pub fn private_total(conn: &Connection) -> i64 {
 fn browser(key: &str) -> bool {
     matches!(key, "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" |
         "opera.exe" | "vivaldi.exe" | "chromium.exe" | "librewolf.exe" |
-        "waterfox.exe" | "floorp.exe" | "zen.exe" | "tor.exe" | "duckduckgo.exe")
+        "waterfox.exe" | "floorp.exe" | "zen.exe" | "tor.exe" | "duckduckgo.exe" | "mullvadbrowser.exe")
+}
+
+/// Browsers that are private all the time and say nothing about it in the title: Mullvad Browser, and Tor Browser,
+/// which runs as `firefox.exe` but from its own `Tor Browser\Browser` folder. Renamed or moved elsewhere, Tor Browser
+/// looks like Firefox and isn't caught.
+fn always_private(exe_path: &str) -> bool {
+    let path = exe_path.to_lowercase().replace('/', "\\");
+    db::app_key_from_path(&path) == "mullvadbrowser.exe" || path.contains("\\tor browser\\browser\\")
 }
 
 fn private_caption(key: &str, title: &str) -> bool {
@@ -139,7 +147,8 @@ fn private_caption(key: &str, title: &str) -> bool {
         "private mode", "navigation privée", "privates fenster", "privater modus",
         "navegación privada", "ventana privada", "navegação privada", "janela privativa",
         "navigazione privata", "シークレット", "プライベート", "隐私浏览", "无痕", "私密瀏覽",
-        "시크릿", "приватное окно", "инкогнито"]
+        "시크릿", "приватное окно", "инкогнито",
+        "inkognito", "incógnito", "navegação privativa"]
         .iter().any(|marker| lower.contains(marker))
 }
 
@@ -154,6 +163,9 @@ fn only_browsers_and_marked_or_incomplete_captions() {
         ("vivaldi.exe", "Sample - Privates Fenster"),
         ("librewolf.exe", "Sample — Navigation privée"),
         ("chromium.exe", ""),
+        ("chrome.exe", "Beispiel - Google Chrome (Inkognito)"),
+        ("chrome.exe", "Ejemplo - Google Chrome (Incógnito)"),
+        ("firefox.exe", "Exemplo — Navegação privativa"),
     ] {
         assert!(private_caption(exe, caption));
     }
@@ -164,8 +176,20 @@ fn only_browsers_and_marked_or_incomplete_captions() {
     assert!(!private_caption("studio.exe", ""));
 }
 
+#[test]
+fn always_private_browsers_by_where_they_live() {
+    assert!(always_private(r"C:\Users\Sample\Desktop\Tor Browser\Browser\firefox.exe"));
+    assert!(always_private("D:/Tools/tor browser/Browser/firefox.exe"));
+    assert!(always_private(r"C:\Program Files\Mullvad Browser\Browser\mullvadbrowser.exe"));
+    assert!(!always_private(r"C:\Program Files\Mozilla Firefox\firefox.exe"));
+    assert!(!always_private(r"C:\Tools\Editor\editor.exe"));
+    let tor = win::Foreground { exe_path: r"C:\Tor Browser\Browser\firefox.exe".into(), title: "Search — Tor Browser".into() };
+    assert!(skip_window(true, Some(&tor)));
+    assert!(!skip_window(false, Some(&tor)));
+}
+
 fn skip_window(enabled: bool, fg: Option<&win::Foreground>) -> bool {
-    enabled && fg.is_some_and(|f| private_caption(&db::app_key_from_path(&f.exe_path), &f.title))
+    enabled && fg.is_some_and(|f| always_private(&f.exe_path) || private_caption(&db::app_key_from_path(&f.exe_path), &f.title))
 }
 
 impl State {
