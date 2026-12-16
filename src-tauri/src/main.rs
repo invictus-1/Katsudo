@@ -1396,11 +1396,11 @@ const UNLOAD_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 /// Show the main window, creating it if it was never made (started in the tray) or was unloaded.
 /// Building a webview waits on the main thread, so it is done from a thread of its own.
 fn show_main(app: &AppHandle) {
-    open_main(app, false);
+    open_main(app);
 }
 
-fn open_main(app: &AppHandle, cold: bool) {
-    let request = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
+fn open_main(app: &AppHandle) {
+    SHOWN.fetch_add(1, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("main") {
         if !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false) {
             let _ = w.emit("katsudo-opened", ());
@@ -1431,7 +1431,7 @@ fn open_main(app: &AppHandle, cold: bool) {
                         }
                     });
                 }
-                if restore_placement(&app, &w, cold && SHOWN.load(Ordering::SeqCst) == request).is_none() {
+                if restore_placement(&app, &w).is_none() {
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
@@ -1524,14 +1524,17 @@ fn normal_bounds(handle: *mut std::ffi::c_void) -> Option<(Placement, bool)> {
         native.showCmd == SW_SHOWMINIMIZED.0 as u32))
 }
 
-fn restore_placement(app: &AppHandle, w: &tauri::WebviewWindow, cold: bool) -> Option<()> {
+/// Opens the window where it was, maximized if it was, on a screen that is still there. Never minimized: Katsudō
+/// shows its window only when you open it (a start with Windows waits in the tray), so a window quit while
+/// minimized opens normally, or maximized if it was maximized before (the suite's rule).
+fn restore_placement(app: &AppHandle, w: &tauri::WebviewWindow) -> Option<()> {
     #[cfg(windows)] {
         use windows::Win32::{Foundation::{HWND, RECT}, UI::WindowsAndMessaging::*};
         let old = saved_placement(app);
-        let (screen, min) = {
+        let screen = {
             let state = app.state::<AppState>();
             let conn = state.0.read.lock().ok()?;
-            (db::get_setting(&conn, "window_display"), cold && db::get_bool(&conn, "window_min", false))
+            db::get_setting(&conn, "window_display")
         };
         let outer = w.outer_size().ok()?;
         let inner = w.inner_size().ok()?;
@@ -1553,10 +1556,9 @@ fn restore_placement(app: &AppHandle, w: &tauri::WebviewWindow, cold: bool) -> O
         let mut native = WINDOWPLACEMENT::default();
         native.length = std::mem::size_of_val(&native) as u32;
         native.rcNormalPosition = RECT { left: p.x, top: p.y, right: p.x.checked_add(p.w as i32)?, bottom: p.y.checked_add(p.h as i32)? };
-        native.showCmd = (if min { SW_SHOWMINIMIZED } else if p.max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }).0 as u32;
-        if min && p.max { native.flags = WPF_RESTORETOMAXIMIZED; }
+        native.showCmd = (if p.max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }).0 as u32;
         unsafe { SetWindowPlacement(HWND(w.hwnd().ok()?.0), &native) }.ok()?;
-        if !min { let _ = w.set_focus(); }
+        let _ = w.set_focus();
         return Some(());
     }
     #[cfg(not(windows))]
@@ -2102,7 +2104,7 @@ fn main() {
             // Started at sign-in, the window isn't made at all until it is opened; otherwise show it.
             if !std::env::args().any(|a| a == MINIMIZED_ARG) {
                 WANT_SETTINGS.store(std::env::args().any(|a| a == SETTINGS_ARG), Ordering::SeqCst);
-                open_main(app.handle(), !WANT_SETTINGS.load(Ordering::SeqCst));
+                open_main(app.handle());
             }
             // A sync folder, if set, is synced in the background, and the daily update check runs
             // unless turned off (neither in demo mode, which records nothing).
