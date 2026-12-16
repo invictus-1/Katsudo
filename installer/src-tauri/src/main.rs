@@ -729,7 +729,7 @@ async fn uninstall(app: AppHandle, remove_data: bool) -> Result<String, String> 
 /// Removes Katsudō. The answer is what had to stay, to tell you at the end, or nothing.
 fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<String> {
     let (admin, data, mut left) = (admin(), data_dirs(), String::new());
-    if !removal_root(dir) || data.len() != 2 || data.iter().any(|d| !removal_root(&d.join("Problems"))) {
+    if !removal_root(dir) || data.len() != 2 || data.iter().any(|d| !removal_root(d)) {
         anyhow::bail!("The program or data folder is linked or unreadable. Nothing was removed.");
     }
     if !installed_at(dir) || !direct(&dir.join(APP_EXE)) || !direct(&dir.join(UNINSTALL_EXE))
