@@ -729,6 +729,9 @@ async fn uninstall(app: AppHandle, remove_data: bool) -> Result<String, String> 
 /// Removes Katsudō. The answer is what had to stay, to tell you at the end, or nothing.
 fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<String> {
     let (admin, data, mut left) = (admin(), data_dirs(), String::new());
+    if !removal_root(dir) || data.len() != 2 || data.iter().any(|d| !removal_root(&d.join("Problems"))) {
+        anyhow::bail!("The program or data folder is linked or unreadable. Nothing was removed.");
+    }
     if !installed_at(dir) || !direct(&dir.join(APP_EXE)) || !direct(&dir.join(UNINSTALL_EXE))
         || !dir.join(UNINSTALL_EXE).is_file() || data.iter().any(|p| !p.parent().is_some_and(direct)) {
         anyhow::bail!("The registered installation or data folder couldn't be confirmed. Nothing was removed.");
@@ -974,5 +977,41 @@ mod tests {
         let e = anyhow::Error::from(std::io::Error::from_raw_os_error(5)).context("writing C:\\Users\\Someone");
         assert_eq!(error_number(&e), Some(5));
         assert_eq!(error_number(&anyhow::anyhow!("no number")), None);
+    }
+}
+
+/// Check before closing the app, changing registration or removing any shortcuts.
+/// A missing leaf is normal. An unreadable or redirected ancestor is not.
+fn removal_root(root: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    removal_chain(root, |p| match std::fs::symlink_metadata(p) {
+        Ok(m) => m.is_dir() && m.file_attributes() & 0x400 == 0,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    })
+}
+fn removal_chain(root: &std::path::Path, check: impl FnMut(&std::path::Path) -> bool) -> bool {
+    use std::path::{Component, Prefix};
+    root.is_absolute() && matches!(root.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+        && root.file_name().is_some()
+        && !root.to_string_lossy().split(['/', '\\']).skip(1).any(|s| s.contains(':') || s.ends_with([' ', '.']))
+        && root.ancestors().collect::<Vec<_>>().into_iter().rev().all(check)
+}
+
+#[test]
+fn both_modes_stop_before_a_linked_root() {
+    use std::path::Path;
+    let root = Path::new(r"Q:\Sample\Books\Local");
+    assert!(removal_chain(root, |_| true));
+    for denied in root.ancestors() {
+        let mut reached = false;
+        assert!(!removal_chain(root, |p| {
+            assert!(!reached);
+            reached = p == denied;
+            !reached
+        }));
+        assert!(reached);
+    }
+    for bad in [r"relative", r"Q:\Sample\..\Local", r"Q:\Sample. \Local", r"Q:\", r"\\server\share\App"] {
+        assert!(!removal_chain(Path::new(bad), |_| true));
     }
 }
