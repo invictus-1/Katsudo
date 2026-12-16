@@ -1405,9 +1405,23 @@ fn open_main(app: &AppHandle) {
         if !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false) {
             let _ = w.emit("katsudo-opened", ());
         }
-        let _ = w.show();
+        let shown = w.show().is_ok();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        if !shown {
+            // Being freed just now (unloaded after a minute in the tray): once it's gone, make a new one.
+            let app = app.clone();
+            let _ = std::thread::spawn(move || {
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    match app.get_webview_window("main") {
+                        None => return open_main(&app),
+                        Some(w) if w.show().is_ok() => { let _ = w.set_focus(); return; }
+                        Some(_) => {}
+                    }
+                }
+            });
+        }
         return;
     }
     let app = app.clone();
@@ -1431,7 +1445,15 @@ fn open_main(app: &AppHandle) {
                         }
                     });
                 }
-                if restore_placement(&app, &w).is_none() {
+                // Place and show it on the main thread, in one go: placed from another thread, the window
+                // could stay hidden while Katsudō ran, and a second start found only the hidden copy.
+                let (main, win) = (app.clone(), w.clone());
+                let on_main = w.run_on_main_thread(move || {
+                    let _ = restore_placement(&main, &win);
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                });
+                if on_main.is_err() {
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
@@ -1614,16 +1636,26 @@ fn hide_main(window: &tauri::Window) {
         if SHOWN.load(Ordering::SeqCst) != shown {
             return;
         }
-        if let Some(w) = app.get_webview_window("main") {
-            if !w.is_visible().unwrap_or(true) {
-                let _ = w.destroy();
-                // KATSUDO_TEST_REOPEN=<secs> (testing): open the window again that long after.
-                if let Some(secs) = std::env::var("KATSUDO_TEST_REOPEN").ok().and_then(|v| v.parse().ok()) {
-                    std::thread::sleep(std::time::Duration::from_secs(secs));
-                    show_main(&app);
+        // Decided on the main thread, where showing happens too, so a reopen can't come between.
+        let main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if SHOWN.load(Ordering::SeqCst) != shown {
+                return;
+            }
+            if let Some(w) = main.get_webview_window("main") {
+                if !w.is_visible().unwrap_or(true) {
+                    let _ = w.destroy();
+                    // KATSUDO_TEST_REOPEN=<secs> (testing): open the window again that long after.
+                    if let Some(secs) = std::env::var("KATSUDO_TEST_REOPEN").ok().and_then(|v| v.parse::<u64>().ok()) {
+                        let again = main.clone();
+                        let _ = std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_secs(secs));
+                            show_main(&again);
+                        });
+                    }
                 }
             }
-        }
+        });
     });
 }
 
