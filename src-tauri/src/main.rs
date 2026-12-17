@@ -2328,9 +2328,11 @@ fn main() {
             // Quit (app.exit) passes a code and still exits.
             tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
             tauri::RunEvent::Exit => {
+                // First, while this is still the only copy: a new one would take a sign that's
+                // left for a crash, and this one would take the new one's away.
+                problems::finish();
                 #[cfg(windows)]
                 stop_taking_starts(app);
-                problems::finish();
                 #[cfg(windows)]
                 open_again();
             }
