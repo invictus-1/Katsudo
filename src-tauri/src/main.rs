@@ -1343,10 +1343,11 @@ fn kept_start(args: &[String]) -> Option<Vec<&'static str>> {
 #[cfg(windows)]
 static OPENED: Mutex<Option<u32>> = Mutex::new(None);
 
-/// Whether the start came with the close or after it. The clock starts over every 49 days.
+/// Whether the start came with the close or after it, by ten minutes at most: the clock starts over every 49 days,
+/// and a start from weeks ago would look like a later one.
 #[cfg(windows)]
 fn came_after(start: Option<u32>, close: u32) -> bool {
-    start.is_some_and(|s| s.wrapping_sub(close) as i32 >= 0)
+    start.is_some_and(|s| s.wrapping_sub(close) < 600_000)
 }
 
 #[cfg(all(test, windows))]
@@ -1354,6 +1355,8 @@ fn came_after(start: Option<u32>, close: u32) -> bool {
 fn a_start_before_the_close_stays_closed() {
     assert!(came_after(Some(101), 100) && came_after(Some(100), 100) && came_after(Some(3), u32::MAX));
     assert!(!came_after(Some(100), 101) && !came_after(Some(u32::MAX), 3) && !came_after(None, 100));
+    // Open since a month ago.
+    assert!(!came_after(Some(0), 30 * 24 * 3_600_000));
 }
 
 #[cfg(windows)]
