@@ -1503,7 +1503,11 @@ fn open_main(app: &AppHandle) {
     }
     let app = app.clone();
     let _ = std::thread::Builder::new().name("katsudo-window".into()).spawn(move || {
+        // One at a time: a second start while the window is still being made would make another beside it.
+        static MAKING: Mutex<()> = Mutex::new(());
+        let making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
         if app.get_webview_window("main").is_some() {
+            drop(making);
             return show_main(&app);
         }
         let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else { return };
