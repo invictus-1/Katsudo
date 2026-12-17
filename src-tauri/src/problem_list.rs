@@ -12,7 +12,7 @@ pub const APP: &str = "Katsudō";
 /// with the folders in `SOURCES`.
 pub const FILES: &[&str] = &[
     "account.rs", "backup.rs", "breaks.rs", "compare.rs", "counter.rs", "counts.rs", "db.rs", "elevation.rs", "flow.rs", "goals.rs",
-    "hooks.rs", "katsudo.rs", "keys.rs", "main.rs", "mod.rs", "overlay.rs", "problem_list.rs", "problems.rs", "problems_test.rs",
+    "hooks.rs", "katsudo.rs", "keys.rs", "main.rs", "mod.rs", "overlay.rs", "private.rs", "problem_list.rs", "problems.rs", "problems_test.rs",
     "queries.rs", "rhythm.rs", "search.rs", "session.rs", "tags.rs", "timeline.rs", "tracker.rs", "trouble.rs", "updates.rs",
     "win.rs", "wrapped.rs",
 ];

@@ -183,7 +183,7 @@ fn always_private_browsers_by_where_they_live() {
     assert!(always_private(r"C:\Program Files\Mullvad Browser\Browser\mullvadbrowser.exe"));
     assert!(!always_private(r"C:\Program Files\Mozilla Firefox\firefox.exe"));
     assert!(!always_private(r"C:\Tools\Editor\editor.exe"));
-    let tor = win::Foreground { exe_path: r"C:\Tor Browser\Browser\firefox.exe".into(), title: "Search — Tor Browser".into() };
+    let tor = win::Foreground { exe_path: r"C:\Tor Browser\Browser\firefox.exe".into(), title: "Search — Tor Browser".into(), window: (0, 0) };
     assert!(skip_window(true, Some(&tor)));
     assert!(!skip_window(false, Some(&tor)));
 }
@@ -373,6 +373,7 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
     let (mut presence_checked, mut presence, mut present_until) = (0i64, false, 0i64);
 
     let mut watch = hooks::Watch::default();
+    let mut browsers = crate::private::Windows::new();
     loop {
         std::thread::sleep(TICK);
         let now = db::now_secs();
@@ -393,7 +394,8 @@ fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         }
         let skip = control.skip_private.load(Ordering::SeqCst);
         let fg = if !paused && skip { win::foreground() } else { None };
-        let private = skip_window(skip, fg.as_ref());
+        let private = skip_window(skip, fg.as_ref())
+            || fg.as_ref().is_some_and(|f| crate::private::asks(&db::app_key_from_path(&f.exe_path)) && browsers.skip(f.window.0, f.window.1));
         let count = !paused && !private && control.track_input.load(Ordering::Relaxed);
         if !count {
             hooks::ENABLED.store(false, Ordering::SeqCst);
@@ -790,7 +792,7 @@ mod tests {
     fn private_time_has_only_one_aggregate_and_no_history() -> anyhow::Result<()> {
         let c = Connection::open_in_memory()?;
         db::migrate(&c)?;
-        let fg = win::Foreground { exe_path: "msedge.exe".into(), title: "Sample document - InPrivate".into() };
+        let fg = win::Foreground { exe_path: "msedge.exe".into(), title: "Sample document - InPrivate".into(), window: (0, 0) };
         assert!(skip_window(skip_private(&c), Some(&fg)));
         let mut st = State::default();
         for t in 100..=105 {

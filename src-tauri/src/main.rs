@@ -13,6 +13,7 @@ mod import;
 mod keys;
 mod queries;
 mod overlay;
+mod private;
 mod problem_list;
 mod problems;
 mod rhythm;

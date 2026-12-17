@@ -4,6 +4,8 @@
 pub struct Foreground {
     pub exe_path: String,
     pub title: String,
+    /// The window itself, or the one a dialog belongs to, and its process.
+    pub window: (isize, u32),
 }
 
 /// Bytes received and sent, per network interface.
@@ -89,7 +91,7 @@ mod imp {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetAncestor, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, GA_ROOTOWNER};
 
     /// Windows' System32 folder, asked of Windows itself: a program started by bare name, or
     /// through a variable, could be another one, and Katsudō may be running as administrator.
@@ -158,15 +160,19 @@ mod imp {
         (found.1 != 0).then_some(found.1)
     }
 
+    pub fn title_of(hwnd: HWND) -> String {
+        let mut buf = [0u16; 512];
+        let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+
     pub fn foreground() -> Option<Foreground> {
         unsafe {
             let hwnd = GetForegroundWindow();
             if hwnd.0.is_null() {
                 return None;
             }
-            let mut buf = [0u16; 512];
-            let n = GetWindowTextW(hwnd, &mut buf);
-            let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+            let title = title_of(hwnd);
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid == 0 {
@@ -178,7 +184,9 @@ mod imp {
                     exe_path = app;
                 }
             }
-            Some(Foreground { exe_path, title })
+            let owner = GetAncestor(hwnd, GA_ROOTOWNER);
+            let window = if owner.0.is_null() { hwnd } else { owner };
+            Some(Foreground { exe_path, title, window: (window.0 as isize, pid) })
         }
     }
 
