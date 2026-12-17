@@ -748,6 +748,33 @@ async fn uninstall(app: AppHandle, remove_data: bool) -> Result<String, String> 
 }
 
 /// Removes Katsudō. The answer is what had to stay, to tell you at the end, or nothing.
+/// Windows' page engine (WebView2) holds its cache a moment longer than Katsudō runs, and a second or more on a
+/// busy PC. Giving up at once left the cache behind, with the uninstaller already gone. Of a link only the link goes.
+fn delete_folder(dir: &Path) -> std::io::Result<()> {
+    let since = Instant::now();
+    loop {
+        match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) if since.elapsed() < Duration::from_secs(15) => std::thread::sleep(Duration::from_millis(250)),
+            done => return done,
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_cache_held_for_a_moment_is_deleted_too() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = std::env::temp_dir().join(format!("katsudo-held-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("EBWebView")).unwrap();
+    let held = std::fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(0).open(dir.join("EBWebView").join("data_1")).unwrap();
+    let later = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); drop(held) });
+    delete_folder(&dir).unwrap();
+    later.join().unwrap();
+    assert!(!dir.exists());
+    delete_folder(&dir).unwrap();
+}
+
 fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<String> {
     let (admin, data, mut left) = (admin(), data_dirs(), String::new());
     if !removal_root(dir) || data.len() != 2 || data.iter().any(|d| !removal_root(d)) {
@@ -805,7 +832,7 @@ fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyho
                     left += &format!("{} was only a link. The link is gone, but what it led to is still there. ", inside.path().display());
                 }
             }
-            std::fs::remove_dir_all(data).with_context(|| format!("deleting {}", data.display()))?;
+            delete_folder(data).with_context(|| format!("deleting {}", data.display()))?;
             emit(app, 0.9, "deleted", data.display());
         }
     } else {
