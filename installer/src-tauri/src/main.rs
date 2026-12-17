@@ -214,11 +214,32 @@ fn put_file(path: &Path, mut input: impl std::io::Read) -> anyhow::Result<()> {
     let tick = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
     let tmp = parent.join(format!("katsudo-{}-{tick}.new", std::process::id()));
     let mut out = std::fs::File::create_new(&tmp)?;
-    std::io::copy(&mut input, &mut out)?;
-    out.sync_all()?;
+    let done = std::io::copy(&mut input, &mut out).and_then(|_| out.sync_all());
     drop(out);
-    std::fs::rename(tmp, path)?;
-    Ok(())
+    let done = done.and_then(|_| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        // Its own file, made just above: left here, it would also keep the folder after an uninstall.
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(done?)
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_replacement_leaves_no_copy() {
+    let dir = std::env::temp_dir().join(format!("katsudo-put-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("katsudo.exe");
+    put_file(&target, &b"old"[..]).unwrap();
+    // Open without sharing, as a program that is running just then.
+    let held = { use std::os::windows::fs::OpenOptionsExt; std::fs::OpenOptions::new().read(true).share_mode(1).open(&target).unwrap() };
+    assert!(put_file(&target, &b"new"[..]).is_err());
+    drop(held);
+    assert_eq!(std::fs::read(&target).unwrap(), b"old");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    put_file(&target, &b"new"[..]).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"new");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Never follow a redirected data folder, regardless of the account.
