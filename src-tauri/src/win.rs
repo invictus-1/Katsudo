@@ -24,6 +24,7 @@ pub struct Screen {
 #[cfg(windows)]
 mod imp {
     use super::{Foreground, NetTotals, Screen};
+    use std::sync::atomic::{AtomicU32, Ordering};
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 
@@ -51,15 +52,39 @@ mod imp {
         out
     }
 
+    /// When Windows was last asked to close the window, or 0. Taken as the message arrives: while
+    /// Katsudō is busy, Windows hands it a later start before that message.
+    static ASKED_TO_CLOSE: AtomicU32 = AtomicU32::new(0);
+
+    /// Windows' clock, the one messages have their time from.
+    pub fn ticks() -> u32 {
+        unsafe { GetTickCount() }
+    }
+
+    /// When the close that is handled right now was asked for. Asked once each time. Without
+    /// Windows' message, it's now.
+    pub fn close_asked() -> u32 {
+        match ASKED_TO_CLOSE.swap(0, Ordering::SeqCst) {
+            0 => ticks(),
+            at => at,
+        }
+    }
+
     /// Any change in Windows' settings makes the window library put its own light or dark on the
     /// title bar, mostly without an event. `paint` runs right after. Call on the main thread.
+    /// Also notes when the window was asked to close.
     pub fn keep_title_bar(hwnd: *mut std::ffi::c_void, paint: fn(*mut std::ffi::c_void)) {
         use windows::Win32::Foundation::{LRESULT, WPARAM};
         use windows::Win32::UI::{
             Shell::{DefSubclassProc, SetWindowSubclass},
-            WindowsAndMessaging::WM_SETTINGCHANGE,
+            WindowsAndMessaging::{GetMessageTime, InSendMessage, WM_CLOSE, WM_SETTINGCHANGE},
         };
         unsafe extern "system" fn after(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, paint: usize) -> LRESULT {
+            if msg == WM_CLOSE {
+                // What another program sends, and waits for, has no time of its own.
+                let at = if InSendMessage().as_bool() { ticks() } else { GetMessageTime() as u32 };
+                ASKED_TO_CLOSE.store(at, Ordering::SeqCst);
+            }
             let done = DefSubclassProc(h, msg, w, l);
             if msg == WM_SETTINGCHANGE {
                 let paint: fn(*mut std::ffi::c_void) = std::mem::transmute(paint);

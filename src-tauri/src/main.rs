@@ -1338,6 +1338,24 @@ fn kept_start(args: &[String]) -> Option<Vec<&'static str>> {
     (!has("--quit")).then(|| [SETTINGS_ARG, MINIMIZED_ARG].into_iter().filter(|a| has(a)).collect())
 }
 
+/// The last start that opened the window, by Windows' clock. While Katsudō is busy, Windows hands it
+/// a start before an earlier close, and that close would put the window away again right after.
+#[cfg(windows)]
+static OPENED: Mutex<Option<u32>> = Mutex::new(None);
+
+/// Whether the start came with the close or after it. The clock starts over every 49 days.
+#[cfg(windows)]
+fn came_after(start: Option<u32>, close: u32) -> bool {
+    start.is_some_and(|s| s.wrapping_sub(close) as i32 >= 0)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn a_start_before_the_close_stays_closed() {
+    assert!(came_after(Some(101), 100) && came_after(Some(100), 100) && came_after(Some(3), u32::MAX));
+    assert!(!came_after(Some(100), 101) && !came_after(Some(u32::MAX), 3) && !came_after(None, 100));
+}
+
 #[cfg(windows)]
 fn stop_taking_starts(app: &AppHandle) {
     use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_NOREMOVE};
@@ -2106,6 +2124,10 @@ fn main() {
             } else if !args.iter().any(|a| a == MINIMIZED_ARG) {
                 // A second sign-in start (a leftover entry beside the admin task) stays quiet.
                 let settings = args.iter().any(|a| a == SETTINGS_ARG);
+                #[cfg(windows)]
+                {
+                    *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some(win::ticks());
+                }
                 if settings {
                     WANT_SETTINGS.store(true, Ordering::SeqCst);
                 }
@@ -2243,6 +2265,11 @@ fn main() {
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
+                    // Started again since it was asked to close: the window stays.
+                    #[cfg(windows)]
+                    if came_after(*OPENED.lock().unwrap_or_else(|e| e.into_inner()), win::close_asked()) {
+                        return;
+                    }
                     hide_main(window);
                 }
                 // Restored from the taskbar: opened again.
