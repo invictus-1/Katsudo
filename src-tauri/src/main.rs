@@ -1323,9 +1323,63 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<O
 
 // ---- app -----------------------------------------------------------------------
 
+/// Katsudō is quitting, and takes a moment to write everything. A start that reaches it now would
+/// go with it, so it's kept here and Katsudō opens again for it at the end.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+/// The setup asked: it replaces the program next, and opens it itself.
+static STAY_CLOSED: AtomicBool = AtomicBool::new(false);
+static AGAIN: Mutex<Option<Vec<&'static str>>> = Mutex::new(None);
+
+/// What a kept start may ask for. Nothing else is passed on: it can come from a program with fewer
+/// rights than this one.
+fn kept_start(args: &[String]) -> Option<Vec<&'static str>> {
+    let has = |a: &str| args.iter().any(|x| x == a);
+    (!has("--quit")).then(|| [SETTINGS_ARG, MINIMIZED_ARG].into_iter().filter(|a| has(a)).collect())
+}
+
+#[cfg(windows)]
+fn stop_taking_starts(app: &AppHandle) {
+    use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_NOREMOVE};
+    // Takes in what is already on its way. A later start opens its own Katsudō.
+    let mut msg = MSG::default();
+    let _ = unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE) };
+    if std::env::var_os("KATSUDO_DATA_DIR").is_none() {
+        tauri_plugin_single_instance::destroy(app);
+    }
+}
+
+#[cfg(windows)]
+fn open_again() {
+    let Some(args) = AGAIN.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    if STAY_CLOSED.load(Ordering::SeqCst) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    if elevation::is_elevated() {
+        // Started by hand it has ordinary rights, and Explorer gives it those.
+        let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
+        let _ = std::process::Command::new(windows.join("explorer.exe")).arg(exe).spawn();
+        return;
+    }
+    if let Ok(child) = std::process::Command::new(exe).args(args).spawn() {
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(child.id()) };
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_known_words_open_katsudo_again() {
+    let a = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(kept_start(&a(&["katsudo.exe"])), Some(vec![]));
+    assert_eq!(kept_start(&a(&["katsudo.exe", "import", "C:\\x", SETTINGS_ARG])), Some(vec![SETTINGS_ARG]));
+    assert_eq!(kept_start(&a(&["katsudo.exe", MINIMIZED_ARG])), Some(vec![MINIMIZED_ARG]));
+    assert_eq!(kept_start(&a(&["katsudo.exe", "--quit"])), None);
+}
+
 /// Quit after the tracker has written everything (at most ~3 s). Used by the tray's Quit and
 /// by `katsudo.exe --quit`, which the installer sends before replacing the app.
 fn graceful_exit(app: &AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("main") {
         if w.is_visible().unwrap_or(false) {
             save_placement!(app, &w);
@@ -1366,6 +1420,7 @@ fn listen_for_quit(app: AppHandle) {
         let attrs = elevation::quit_event_attributes();
         if let Ok(event) = CreateEventW(attrs.as_ref().map(|a| a as *const _), true, false, &name) {
             WaitForSingleObject(event, INFINITE);
+            STAY_CLOSED.store(true, Ordering::SeqCst);
             graceful_exit(&app);
         }
     });
@@ -2041,6 +2096,10 @@ fn main() {
                 win::show_question();
                 return;
             }
+            if QUITTING.load(Ordering::SeqCst) {
+                *AGAIN.lock().unwrap_or_else(|e| e.into_inner()) = kept_start(&args);
+                return;
+            }
             if args.iter().any(|a| a == "--quit") {
                 graceful_exit(app);
             } else if !args.iter().any(|a| a == MINIMIZED_ARG) {
@@ -2264,11 +2323,17 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Katsudō")
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
             // With the window unloaded there may be no window at all: keep running in the tray.
             // Quit (app.exit) passes a code and still exits.
             tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
-            tauri::RunEvent::Exit => problems::finish(),
+            tauri::RunEvent::Exit => {
+                #[cfg(windows)]
+                stop_taking_starts(app);
+                problems::finish();
+                #[cfg(windows)]
+                open_again();
+            }
             _ => {}
         });
 }
