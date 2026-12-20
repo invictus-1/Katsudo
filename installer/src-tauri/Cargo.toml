@@ -1,6 +1,6 @@
 [package]
 name = "katsudo-setup"
-version = "1.9.1"
+version = "1.9.2"
 description = "Katsudō installer and uninstaller"
 edition = "2021"
 license = "GPL-3.0-only"

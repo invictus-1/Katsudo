@@ -1509,7 +1509,7 @@ dependencies = [
 
 [[package]]
 name = "katsudo-setup"
-version = "1.9.1"
+version = "1.9.2"
 dependencies = [
  "anyhow",
  "miniz_oxide 0.8.9",
