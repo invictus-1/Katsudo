@@ -9,6 +9,7 @@
 //! Uninstall: the same program with `--uninstall`, run from a temporary copy so it can remove
 //! its own folder.
 
+mod alt;
 mod counter;
 mod webview2;
 
@@ -912,6 +913,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(launch)
         .invoke_handler(tauri::generate_handler![info, install, launch_app, uninstall, quit])
+        .setup(|app| {
+            app.webview_windows().values().for_each(alt::opens_no_menu);
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("error while starting Katsudō Setup")
         .run(move |_app, event| {

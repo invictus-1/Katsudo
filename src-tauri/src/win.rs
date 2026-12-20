@@ -72,18 +72,23 @@ mod imp {
 
     /// Any change in Windows' settings makes the window library put its own light or dark on the
     /// title bar, mostly without an event. `paint` runs right after. Call on the main thread.
-    /// Also notes when the window was asked to close.
+    /// Also notes when the window was asked to close, and keeps Alt from opening the window's hidden menu.
     pub fn keep_title_bar(hwnd: *mut std::ffi::c_void, paint: fn(*mut std::ffi::c_void)) {
         use windows::Win32::Foundation::{LRESULT, WPARAM};
         use windows::Win32::UI::{
             Shell::{DefSubclassProc, SetWindowSubclass},
-            WindowsAndMessaging::{GetMessageTime, InSendMessage, WM_CLOSE, WM_SETTINGCHANGE},
+            WindowsAndMessaging::{GetMessageTime, InSendMessage, SC_KEYMENU, WM_CLOSE, WM_SETTINGCHANGE, WM_SYSCOMMAND},
         };
         unsafe extern "system" fn after(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, paint: usize) -> LRESULT {
             if msg == WM_CLOSE {
                 // What another program sends, and waits for, has no time of its own.
                 let at = if InSendMessage().as_bool() { ticks() } else { GetMessageTime() as u32 };
                 ASKED_TO_CLOSE.store(at, Ordering::SeqCst);
+            }
+            // Alt or F10 alone would open a menu nobody sees: the page then waits for it, and the next key is lost.
+            // Alt+Space, which has the space with it, still opens the one to move the window with.
+            if msg == WM_SYSCOMMAND && w.0 & 0xFFF0 == SC_KEYMENU as usize && l.0 == 0 {
+                return LRESULT(0);
             }
             let done = DefSubclassProc(h, msg, w, l);
             if msg == WM_SETTINGCHANGE {
