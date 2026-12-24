@@ -212,11 +212,50 @@ fn reservations_leave_neighbors_alone() -> Result<()> {
     Ok(())
 }
 
+/// What stays free beside a copy, so that recording goes on.
+const SPARE: u64 = 50 << 20;
+
+/// Refuses, as SQLite does on a full disk, before anything is written. If Windows doesn't say what is free, it's tried.
+fn room_for(needs: u64, free: Option<u64>) -> Result<()> {
+    match free {
+        Some(free) if free < needs.saturating_add(SPARE) => Err(anyhow::Error::from(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            Some(format!("There isn't enough room on the disk for a copy: it needs {} MB, and {} MB are free.", (needs + SPARE) >> 20, free >> 20)),
+        ))),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+fn free_space(dir: &Path) -> Option<u64> {
+    let mut free = 0u64;
+    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&windows::core::HSTRING::from(dir), Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+#[cfg(not(windows))]
+fn free_space(_: &Path) -> Option<u64> {
+    None
+}
+
+#[test]
+fn a_copy_needs_room_before_it_starts() {
+    let short = room_for(200 << 20, Some(220 << 20)).unwrap_err();
+    assert!(crate::db::full(&short), "noted as a full disk");
+    assert!(short.to_string().contains("needs 250 MB, and 220 MB are free"), "{short}");
+    assert!(room_for(200 << 20, Some(250 << 20)).is_ok());
+    assert!(room_for(200 << 20, None).is_ok());
+    assert!(free_space(&std::env::temp_dir()).is_some_and(|n| n > 0));
+}
+
 /// VACUUM INTO accepts a newly reserved empty file. Never clear an existing
 /// neighbor of the export, even when it has a .partial extension.
 fn copy_to(db_path: &Path, parent: &Path) -> Result<Staged> {
     let src = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     src.busy_timeout(Duration::from_secs(30))?;
+    // The copy is never larger than what is in use now. Without this look a full disk was filled to its last byte
+    // every ten minutes, and then nothing recorded could be saved either.
+    let needs: i64 = src.query_row("SELECT (page_count - freelist_count) * page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size", [], |r| r.get(0))?;
+    room_for(needs.max(0) as u64, free_space(parent))?;
     let tmp = Staged::reserve(parent, "partial")?;
     src.execute("VACUUM INTO ?1", [tmp.path.to_string_lossy()]).inspect_err(|_| tmp.discard())?;
     Ok(tmp)
@@ -697,8 +736,9 @@ pub fn start_scheduler(db_path: PathBuf, data_dir: PathBuf, read: Arc<Mutex<Conn
                 .max()
                 .unwrap_or(0);
             if enabled && crate::db::now_secs() - last > 23 * 3600 {
-                let _ = run(&db_path, &data_dir, "nightly"); // a failure is noted there
-                std::thread::sleep(Duration::from_secs(600));
+                // A failure is noted there. Tried again after an hour: a disk that is full or gone stays so for a while.
+                let done = run(&db_path, &data_dir, "nightly");
+                std::thread::sleep(Duration::from_secs(if done.is_ok() { 600 } else { 3600 }));
             }
         })
         .expect("spawn backup scheduler");

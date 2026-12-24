@@ -1970,12 +1970,40 @@ fn open_database(path: &std::path::Path, data_dir: &std::path::Path) -> Connecti
                 trouble::failed_db(Problem::Open, &e);
                 // Said here, and ended on purpose: not a crash to be told about next time.
                 problems::finish();
-                let what = if damaged { "The file is damaged, and no good backup was found in the backups folder beside it. Nothing was changed, so don't delete anything: someone may still be able to save what is in it." } else { "If another program is holding the file, restarting your PC lets go of it. There are backups in the backups folder beside it." };
+                let what = why_not_opened(damaged, db::full(&e));
                 win::alert(&format!("Katsudō couldn't open its database, so it can't start.\n\n{what}\n\nYour history is in {}\n\n({e})", path.display()));
                 std::process::exit(1);
             }
         }
     }
+}
+
+fn why_not_opened(damaged: bool, full: bool) -> &'static str {
+    if damaged {
+        "The file is damaged, and no good backup was found in the backups folder beside it. Nothing was changed, so don't delete anything: someone may still be able to save what is in it."
+    } else if full {
+        "The disk is full. Make some room on it, then open Katsudō again. Nothing is lost: your history is still there."
+    } else {
+        "If another program is holding the file, restarting your PC lets go of it. There are backups in the backups folder beside it."
+    }
+}
+
+/// A full disk used to be explained as another program holding the file.
+#[test]
+fn a_full_disk_is_called_a_full_disk() -> anyhow::Result<()> {
+    let conn = Connection::open_in_memory()?;
+    db::migrate(&conn)?;
+    // SQLite's own answer, from a database that may not grow.
+    conn.execute_batch("PRAGMA max_page_count = 1; CREATE TABLE more (x);")
+        .and_then(|_| conn.execute("INSERT INTO more VALUES (zeroblob(9000000))", []).map(drop))
+        .map_err(anyhow::Error::from)
+        .map_or_else(|e| {
+            assert!(db::full(&e) && !db::damaged(&e), "{e}");
+            assert!(why_not_opened(false, db::full(&e)).starts_with("The disk is full."));
+        }, |_| panic!("it had room"));
+    assert!(why_not_opened(false, false).contains("another program"));
+    assert!(why_not_opened(true, false).contains("damaged"));
+    Ok(())
 }
 
 /// Asks whether to go back to the newest good snapshot. True if that is done, false if there is none.

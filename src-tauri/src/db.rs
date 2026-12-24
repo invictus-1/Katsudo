@@ -142,6 +142,11 @@ pub fn out_of_reach(e: &anyhow::Error) -> bool {
     unreadable(e) || busy(e) || code(e) == Some(rusqlite::ErrorCode::CannotOpen)
 }
 
+/// There is no room left on the disk.
+pub fn full(e: &anyhow::Error) -> bool {
+    code(e) == Some(rusqlite::ErrorCode::DiskFull)
+}
+
 /// Something else is using the database, so nothing was done to it.
 pub fn busy(e: &anyhow::Error) -> bool {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
