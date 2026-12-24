@@ -8,7 +8,10 @@ import { openReceipt } from './Receipt';
 export function TimelineView({ initialDay }: { initialDay?: string }) {
   const [day, setDay] = useState(initialDay ?? todayIso());
   const isToday = day === todayIso();
-  const { data, error } = useData(() => api.day(day), [day], isToday ? 15000 : 0);
+  const loaded = useData(() => api.day(day), [day], isToday ? 15000 : 0);
+  const error = loaded.error;
+  // Until the day chosen is there, not another day's numbers under its name.
+  const data = loaded.data?.day === day ? loaded.data : null;
 
   const docs = new Map<number, number>();
   for (const s of data?.docs_lane ?? []) docs.set(s.ref, (docs.get(s.ref) ?? 0) + (s.to - s.from) * 3600);
