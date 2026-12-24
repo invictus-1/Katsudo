@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppTotal, LaneSeg } from './api';
 import type { DataTone, TimelineSegment } from './ds/katsudo';
 import { noteRead } from './problems';
+import { date, num, shortNum, t } from './words';
 
 export { formatClock, formatCount, formatDuration } from './ds/katsudo';
 
@@ -42,32 +43,32 @@ export function weekdayMon0(day: string): number {
   return (parseDay(day).getDay() + 6) % 7;
 }
 export function longDay(day: string): string {
-  return parseDay(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return date(parseDay(day), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 export function shortDay(day: string): string {
-  return parseDay(day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return date(parseDay(day), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 export function weekdayName(day: string): string {
-  return parseDay(day).toLocaleDateString(undefined, { weekday: 'long' });
+  return date(parseDay(day), { weekday: 'long' });
 }
+/** The day without its name, for where that stands on its own. */
+export function dayOnly(day: string): string {
+  return date(parseDay(day), { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
 export function dateTime(ts: number): string {
   const d = new Date(ts * 1000);
-  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${d.toTimeString().slice(0, 5)}`;
+  return `${date(d, { day: 'numeric', month: 'short' })} ${d.toTimeString().slice(0, 5)}`;
 }
 
 // ---- numbers -------------------------------------------------------------------
 
-export function shortCount(n: number): string {
-  if (n >= 1e9) return (n / 1e9).toFixed(1) + 'B';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e4) return (n / 1e3).toFixed(1) + 'K';
-  return Math.round(n).toLocaleString('en-US');
-}
+export const shortCount = shortNum;
 export function bytes(n: number): [string, string] {
-  if (n >= 1e12) return [(n / 1e12).toFixed(2), 'TB'];
-  if (n >= 1e9) return [(n / 1e9).toFixed(1), 'GB'];
-  if (n >= 1e6) return [(n / 1e6).toFixed(0), 'MB'];
-  return [(n / 1e3).toFixed(0), 'KB'];
+  if (n >= 1e12) return [num(n / 1e12, 2), t('TB')];
+  if (n >= 1e9) return [num(n / 1e9, 1), t('GB')];
+  if (n >= 1e6) return [num(n / 1e6), t('MB')];
+  return [num(n / 1e3), t('KB')];
 }
 export function bytesText(n: number): string {
   return bytes(n).join(' ');

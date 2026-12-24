@@ -4,6 +4,8 @@ import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { api, type BackupInfo } from '../api';
 import { Badge, Button, Panel, Switch } from '../ds/katsudo';
 import { bytesText, dateTime, useData } from '../lib';
+import { key, t } from '../words';
+import { backupKind } from '../saved';
 
 export function Backups({ dataDir }: { dataDir: string }) {
   const list = useData(api.backups, [], 30000);
@@ -18,7 +20,7 @@ export function Backups({ dataDir }: { dataDir: string }) {
     setMessage(null);
     try {
       const b = await api.backupNow();
-      setMessage(b.verified ? `Backed up and verified: ${b.file}` : `Backed up, but verification failed: ${b.note ?? 'the copy couldn’t be read back'}`);
+      setMessage(b.verified ? t('Backed up and verified: {file}', { file: b.file }) : b.note ? t('Backed up, but verification failed: {why}', { why: b.note }) : t('Backed up, but verification failed: the copy couldn’t be read back'));
     } catch (e) {
       setMessage(String(e));
     }
@@ -28,14 +30,16 @@ export function Backups({ dataDir }: { dataDir: string }) {
 
   const restore = async (b: BackupInfo) => {
     const ok = await ask(
-      `Restore the snapshot from ${dateTime(b.created_at)}? Its settings come back too: window title recording, private browsing and the sync folder go back to how they were then. The current database is backed up first, so this can be undone. If it is damaged, the damaged file is kept instead.`,
-      { title: 'Restore backup', kind: 'warning', okLabel: `Restore ${dateTime(b.created_at)}`, cancelLabel: 'Cancel' },
+      t('Restore the snapshot from {when}? Its settings come back too: window title recording, private browsing and the sync folder go back to how they were then. The current database is backed up first, so this can be undone. If it is damaged, the damaged file is kept instead.', { when: dateTime(b.created_at) }),
+      { title: t('Restore backup'), kind: 'warning', okLabel: t('Restore {when}', { when: dateTime(b.created_at) }), cancelLabel: t('Cancel') },
     );
     if (!ok) return;
     setBusy(b.file);
     try {
       const damaged = await api.restore(b.file);
-      setMessage(`Restored ${dateTime(b.created_at)}. ${damaged ? `The database was damaged. The damaged file is kept beside it as ${damaged}.` : 'The previous state was saved as a pre-restore backup.'} Reloading…`);
+      setMessage(damaged
+        ? t('Restored {when}. The database was damaged. The damaged file is kept beside it as {file}. Reloading…', { when: dateTime(b.created_at), file: damaged })
+        : t('Restored {when}. The previous state was saved as a pre-restore backup. Reloading…', { when: dateTime(b.created_at) }));
       // Everything on screen, the era and settings included, was read from the old database.
       window.setTimeout(() => window.location.reload(), damaged ? 6000 : 1500);
     } catch (e) {
@@ -49,47 +53,47 @@ export function Backups({ dataDir }: { dataDir: string }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="display-lg">Backups</h1>
-          <p className="counter-lg">{last ? `Last backup ${dateTime(last.created_at)} · ${last.verified ? 'verified' : 'not verified'}` : 'No backup yet'}</p>
+          <h1 className="display-lg">{t('Backups')}</h1>
+          <p className="counter-lg">{last ? t(last.verified ? key('Last backup {when} · verified') : key('Last backup {when} · not verified'), { when: dateTime(last.created_at) }) : t('No backup yet')}</p>
         </div>
         <div className="page-tools">
-          <Button icon="backup" onClick={backupNow} disabled={busy !== null}>{busy === 'backup' ? 'Backing up…' : 'Back up now'}</Button>
-          <Button variant="ghost" icon="database" onClick={() => revealItemInDir(dataDir + '\\backups')}>Show folder</Button>
+          <Button icon="backup" onClick={backupNow} disabled={busy !== null}>{busy === 'backup' ? t('Backing up…') : t('Back up now')}</Button>
+          <Button variant="ghost" icon="database" onClick={() => revealItemInDir(dataDir + '\\backups')}>{t('Show folder')}</Button>
         </div>
       </div>
       {message && <p className="text-body muted">{message}</p>}
-      <Panel title="Schedule">
+      <Panel title={t('Schedule')}>
         {settings.data && (
           <Switch
             defaultChecked={settings.data.nightly_backup}
-            label="Daily backup"
-            hint="A verified snapshot every 24 hours. Keeps 14 daily and 8 weekly snapshots; imports and restores add a safety snapshot first."
+            label={t('Daily backup')}
+            hint={t('A verified snapshot every 24 hours. Keeps 14 daily and 8 weekly snapshots; imports and restores add a safety snapshot first.')}
             onChange={(v) => api.setSetting('nightly_backup', String(v))}
           />
         )}
       </Panel>
-      <Panel title="Snapshots" flush>
+      <Panel title={t('Snapshots')} flush>
         {items.length ? (
           <table className="table">
             <thead>
-              <tr><th className="kt-label">Taken</th><th className="kt-label">Kind</th><th className="kt-label">Size</th><th className="kt-label">Check</th><th /></tr>
+              <tr><th className="kt-label">{t('Taken')}</th><th className="kt-label">{t('Kind')}</th><th className="kt-label">{t('Size')}</th><th className="kt-label">{t('Check')}</th><th /></tr>
             </thead>
             <tbody>
               {items.map((b) => (
                 <tr key={b.file}>
                   <td className="data-md">{dateTime(b.created_at)}</td>
-                  <td><Badge>{b.kind}</Badge></td>
+                  <td><Badge>{backupKind(b.kind)}</Badge></td>
                   <td className="data-md">{bytesText(b.size)}</td>
-                  <td>{b.verified ? <Badge tone="success" dot>Verified</Badge> : <Badge tone="danger" dot>Failed</Badge>}</td>
+                  <td>{b.verified ? <Badge tone="success" dot>{t('Verified')}</Badge> : <Badge tone="danger" dot>{t('Failed')}</Badge>}</td>
                   <td className="actions">
-                    <Button size="sm" disabled={busy !== null} onClick={() => restore(b)}>{busy === b.file ? 'Restoring…' : 'Restore…'}</Button>
+                    <Button size="sm" disabled={busy !== null} onClick={() => restore(b)}>{busy === b.file ? t('Restoring…') : t('Restore…')}</Button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         ) : (
-          <div className="empty"><p className="text-body">No snapshots yet. The first daily backup runs a minute after Katsudō starts.</p></div>
+          <div className="empty"><p className="text-body">{t('No snapshots yet. The first daily backup runs a minute after Katsudō starts.')}</p></div>
         )}
       </Panel>
     </div>

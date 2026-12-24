@@ -1,10 +1,13 @@
-// The real app with a made-up history: Timeline while another day loads, and choosing a browser that is never recorded.
+// The real app with a made-up history: Timeline while another day loads, choosing a browser that is never recorded,
+// and every language: chosen, kept, and started with.
 // On the desktop nobody sees: python -X utf8 Security/fast/desk.py --seconds 100 node 活動/scripts/page.e2e.mjs <katsudo.exe> <an empty folder> <katsudo.db from scripts/demo-data.py>
 // KATSUDO_DEMO=1: nothing done on this PC is recorded. Never the installed copy or its data.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { LANGS, table } from './words.mjs';
 
 const [exe, work, demo] = process.argv.slice(2, 5).map((p) => path.resolve(p));
 const data = path.join(work, 'data');
@@ -13,12 +16,12 @@ fs.copyFileSync(demo, path.join(data, 'katsudo.db'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const ok = (name, good, more = '') => { if (!good) failed++; console.log(good ? 'ok  ' : 'FAIL', name, good ? '' : more); };
-const limit = setTimeout(() => { console.log('FAIL it took too long'); child?.kill(); process.exit(1); }, 90000);
+const limit = setTimeout(() => { console.log('FAIL it took too long'); child?.kill(); process.exit(1); }, 170000);
 
 let child;
-async function open() {
+async function open(windows = 'en') {
   const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-  child = spawn(exe, [], { stdio: 'ignore', env: { ...process.env, KATSUDO_DATA_DIR: data, KATSUDO_DEMO: '1', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, WEBVIEW2_USER_DATA_FOLDER: path.join(work, `webview-${port}`) } });
+  child = spawn(exe, [], { stdio: 'ignore', env: { ...process.env, KATSUDO_DATA_DIR: data, KATSUDO_DEMO: '1', KATSUDO_LANG: windows, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, WEBVIEW2_USER_DATA_FOLDER: path.join(work, `webview-${port}`) } });
   const gone = new Promise((r) => child.on('exit', r));
   let ws, id = 0;
   const waiting = new Map();
@@ -86,7 +89,40 @@ await a.go('Settings');
 ok('still on after a new start', await a.until(`!!${button} && ${on}`));
 await a.js(`${button}.click(); 1`);
 ok('and off again', await a.until(`!${on}`));
+
+// What was recorded, to be the same after all the languages.
+const recorded = () => {
+  const db = new DatabaseSync(path.join(data, 'katsudo.db'), { readOnly: true });
+  try {
+    const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name").all().map((r) => r.name);
+    return JSON.stringify(names.filter((n) => n !== 'meta' && !n.startsWith('search')).map((n) => [n, Object.values(db.prepare(`SELECT COUNT(*), TOTAL(rowid) FROM "${n}"`).get())]))
+      + JSON.stringify(db.prepare('SELECT name FROM app ORDER BY id').all());
+  } finally { db.close(); }
+};
+const before = recorded();
+const said = (lang, key) => (lang === 'en' ? key : table(lang)[key]);
+const shown = (lang, page) => `document.documentElement.lang.startsWith('${lang}') && ${page === 'Settings' ? `document.querySelector('.page h1')?.textContent === ${JSON.stringify(said(lang, page))}` : "document.querySelector('.page h1')"} && [...document.querySelectorAll('.kt-nav')].some((b) => b.textContent.includes(${JSON.stringify(said(lang, 'Timeline'))}))`;
+const choose = (lang) => a.js(`(() => { const s = document.querySelector('#language'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '${lang}'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+// The page is loaded again in between, so a question can go unanswered.
+const soon = async (expression) => { for (let i = 0; i < 100; i++) { try { if (await a.js(`!!(${expression})`)) return true; } catch { /* between two pages */ } await wait(50); } return false; };
+for (const lang of [...LANGS, 'en', 'ko']) {
+  await choose(lang);
+  ok(`chosen in Settings: ${lang}`, await soon(shown(lang, 'Settings')) && await soon(`document.querySelector('#language')?.value === '${lang}'`));
+}
 await a.close();
+a = await open('de');
+ok('the choice is kept, whatever Windows speaks', await a.until(shown('ko', 'Today')));
+await a.go(said('ko', 'Settings'));
+await a.until("document.querySelector('#language')");
+await choose('');
+ok('and “Same as Windows” is Windows’ language', await soon(shown('de', 'Settings')));
+await a.close();
+for (const [windows, lang] of [['es-MX', 'es'], ['ru', 'ru'], ['zh-TW', 'zh'], ['ja', 'ja'], ['pt-BR', 'en']]) {
+  a = await open(windows);
+  ok(`Windows in ${windows}: Katsudō in ${lang}`, await a.until(shown(lang, 'Today')));
+  await a.close();
+}
+ok('no language changed anything recorded', recorded() === before);
 clearTimeout(limit);
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

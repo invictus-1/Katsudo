@@ -71,7 +71,7 @@ schema = re.search(r'const SCHEMA: &str = r#"(.*?)"#;', open(os.path.join(ROOT, 
 db.executescript(schema)
 db.execute("ALTER TABLE source ADD COLUMN device TEXT NOT NULL DEFAULT 'this-pc'")
 db.execute("INSERT INTO source (id, kind, label, created_at) VALUES (1, 'native', 'Katsudō', ?)", (int(dt.datetime(2025, 1, 1).timestamp()),))
-for k, v in [("schema_version", "2"), ("keymap_version", "3"), ("setting.welcome", "false")]:
+for k, v in [("schema_version", "2"), ("keymap_version", "3"), ("setting.welcome", "false"), ("setting.language", "en")]:
     db.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (k, v))
 app_id = {}
 for key, name, *_ in APPS:

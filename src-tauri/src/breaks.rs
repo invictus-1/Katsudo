@@ -157,7 +157,8 @@ pub fn show(app: &AppHandle, mut nudge: Nudge) {
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = w.destroy();
         }
-        let (w, h) = (380.0, 150.0);
+        // Other languages need up to two lines more; the note stands at the bottom, as high as its words.
+        let (w, h) = (380.0, if crate::words::lang() == crate::words::Lang::En { 150.0 } else { 196.0 });
         let mut b = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("nudge.html".into()))
             .title("Katsudō")
             .inner_size(w, h)

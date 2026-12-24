@@ -9,6 +9,7 @@
 use crate::problem_list::Problem;
 use crate::problems::Detail;
 use crate::trouble::{note, quietly, unnoted, web};
+use crate::words::{fill, tr};
 use anyhow::{anyhow, Context, Result};
 use base64::Engine;
 use serde::Serialize;
@@ -74,7 +75,7 @@ pub fn check() -> Result<Update> {
         .get(LATEST)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| web(format!("Couldn't reach GitHub ({e})."), &e))?
+        .map_err(|e| web(fill("Couldn't reach GitHub ({error}).", &[("error", &e)]), &e))?
         .into_json()?;
     let latest = r["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
     let assets = r["assets"].as_array().cloned().unwrap_or_default();
@@ -99,11 +100,11 @@ pub fn check() -> Result<Update> {
 }
 
 fn download(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
-    let res = agent.get(url).call().map_err(|e| web(format!("Download failed ({e})."), &e))?;
+    let res = agent.get(url).call().map_err(|e| web(fill("Download failed ({error}).", &[("error", &e)]), &e))?;
     let mut out = Vec::new();
     res.into_reader().take(limit + 1).read_to_end(&mut out)?;
     if out.len() as u64 > limit {
-        return Err(anyhow!("The download is larger than an installer should be."));
+        return Err(anyhow!(tr("The download is larger than an installer should be.")));
     }
     Ok(out)
 }
@@ -117,7 +118,7 @@ pub fn verify(data: &[u8], signature_b64: &str) -> Result<String> {
     let key = minisign_verify::PublicKey::from_base64(key_line).map_err(|e| anyhow!("public key: {e}"))?;
     let sig_text = String::from_utf8(b64.decode(signature_b64.trim())?)?;
     let sig = minisign_verify::Signature::decode(&sig_text).map_err(|e| anyhow!("signature: {e}"))?;
-    key.verify(data, &sig, false).map_err(|_| anyhow!("The download's signature doesn't match Katsudō's key. It was not installed."))?;
+    key.verify(data, &sig, false).map_err(|_| anyhow!(tr("The download's signature doesn't match Katsudō's key. It was not installed.")))?;
     Ok(sig.trusted_comment().to_string())
 }
 
@@ -135,7 +136,7 @@ fn verify_release(data: &[u8], signature_b64: &str, latest: &str) -> Result<()> 
     let comment = verify(data, signature_b64)?;
     match signed_version(&comment) {
         Some(v) if v == latest && later(v, env!("CARGO_PKG_VERSION")) => Ok(()),
-        _ => Err(anyhow!("That download is signed by Katsudō, but not as version {latest}. It was not installed.")),
+        _ => Err(anyhow!(fill("That download is signed by Katsudō, but not as version {version}. It was not installed.", &[("version", &latest)]))),
     }
 }
 
@@ -150,7 +151,7 @@ fn refused(e: anyhow::Error) -> anyhow::Error {
 pub fn install(tmp: &Path, keep: impl FnOnce(&str)) -> Result<()> {
     let update = check()?;
     if !update.newer {
-        return Err(unnoted("You already have the newest version."));
+        return Err(unnoted(tr("You already have the newest version.")));
     }
     let (exe_url, sig_url) = update.installer.clone().context("That release has no signed installer yet; get it from the release page.")?;
     let agent = agent()?;
@@ -253,17 +254,17 @@ fn hold_download(download: &mut crate::backup::Staged, check: impl FnOnce(&[u8])
     // denying writes and renames through the final check and process creation.
     let read = std::fs::File::open(&download.path)?;
     if !download.owns(&read) {
-        return Err(anyhow!("The downloaded file changed."));
+        return Err(anyhow!(tr("The downloaded file changed.")));
     }
     download.owner = read;
     let mut held = std::fs::File::options().read(true).share_mode(1).open(&download.path)?;
     if !download.owns(&held) {
-        return Err(anyhow!("The downloaded file changed."));
+        return Err(anyhow!(tr("The downloaded file changed.")));
     }
     let mut bytes = Vec::new();
     Read::by_ref(&mut held).take(MAX_INSTALLER + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_INSTALLER {
-        return Err(anyhow!("The downloaded file is too large."));
+        return Err(anyhow!(tr("The downloaded file is too large.")));
     }
     check(&bytes)?;
     Ok(held)

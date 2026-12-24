@@ -4,6 +4,7 @@
 //! coming from another site, are refused.
 
 use crate::{db, hooks, rhythm};
+use crate::words::{fill, tr};
 use anyhow::{anyhow, Result};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -110,16 +111,16 @@ fn key_code(name: &str) -> Option<(u8, String)> {
 fn parse_keys(s: &str) -> Result<Vec<(u8, String)>> {
     let mut out: Vec<(u8, String)> = Vec::new();
     for part in s.split_whitespace() {
-        let k = key_code(part).ok_or_else(|| anyhow!("Katsudō doesn't know the key \"{part}\". Use letters, digits, Space, LShift, Num1, F1 and the like."))?;
+        let k = key_code(part).ok_or_else(|| anyhow!(fill("Katsudō doesn't know the key \"{key}\". Use letters, digits, Space, LShift, Num1, F1 and the like.", &[("key", &part)])))?;
         if !out.iter().any(|(vk, _)| *vk == k.0) {
             out.push(k);
         }
     }
     if out.is_empty() {
-        return Err(anyhow!("Choose at least one key to show."));
+        return Err(anyhow!(tr("Choose at least one key to show.")));
     }
     if out.len() > 20 {
-        return Err(anyhow!("Up to 20 keys fit on the overlay."));
+        return Err(anyhow!(tr("Up to 20 keys fit on the overlay.")));
     }
     Ok(out)
 }
@@ -193,7 +194,7 @@ pub fn start() {
                         }
                         Err(e) => {
                             crate::trouble::note(crate::problem_list::Problem::Overlay, &e);
-                            state().lock().unwrap().error = Some(format!("Port {PORT} is in use by another program ({e})."));
+                            state().lock().unwrap().error = Some(fill("Port {port} is in use by another program ({error}).", &[("port", &PORT), ("error", &e)]));
                             std::thread::sleep(Duration::from_secs(2));
                             continue;
                         }

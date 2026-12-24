@@ -1,3 +1,5 @@
+import { t } from '../words';
+
 export type ThemeId = 'ronin' | 'ukiyoe' | 'steampunk' | 'ramen' | 'phosphor' | 'arcade' | 'synthwave' | 'anime' | 'beige' | 'cyberpunk' | 'starship' | 'signal' | 'dark' | 'light' | 'vapor' | 'vapornight';
 export type ThemeChoice = ThemeId | 'mixtape' | 'shuffle' | 'daynight';
 
@@ -12,22 +14,22 @@ export interface ThemeInfo {
 
 /** In era order. Colors come from design/tokens.json; swatches only preview them. */
 export const THEMES: ThemeInfo[] = [
-  { id: 'ronin', era: '1645', name: 'Ronin', blurb: 'The Musashi era as an old notebook: sumi ink on tea-stained paper, a brushed ensō, a red seal.', swatches: ['#efe4c8', '#1b1712', '#b0341f', '#3e5566'] },
-  { id: 'ukiyoe', era: '1830', name: 'Ukiyo-e', blurb: 'A woodblock print: indigo waves and a red sun on washi paper.', swatches: ['#f3ebd9', '#c8402e', '#2b5a8c', '#1f2a44'] },
-  { id: 'steampunk', era: '1889', name: 'Steampunk', blurb: 'Brass, rivets and mahogany, with a gauge for your keys.', swatches: ['#1d120a', '#d4a24c', '#4fae9b', '#d0703f'] },
-  { id: 'ramen', era: '1958', name: 'Ramen shop', blurb: 'A late-night stall: red noren, a paper lantern, steam off the bowl.', swatches: ['#1b1310', '#f2a03d', '#d93b30', '#7fc4b0'] },
-  { id: 'phosphor', era: '1977', name: 'Phosphor', blurb: 'Amber terminal glow, scanlines and a boot sequence.', swatches: ['#0d0a04', '#ffb000', '#62e08a', '#ffc870'] },
-  { id: 'arcade', era: '1984', name: 'Arcade', blurb: 'Neon on black, pixel type, a high-score table for your fingers.', swatches: ['#04040a', '#ffe14d', '#29f0ff', '#ff3df0'] },
-  { id: 'synthwave', era: '1986', name: 'Synthwave', blurb: 'A sunset over an endless grid.', swatches: ['#120f30', '#ff9e5e', '#4fe3f0', '#ff6ec7'] },
-  { id: 'anime', era: '1995', name: 'Anime', blurb: 'Cel paint and bold outlines: speed lines, petals and today as an episode.', swatches: ['#fffaf2', '#ff4f7b', '#29a8e0', '#2a1f3d'] },
-  { id: 'beige', era: '1996', name: 'Beige Box', blurb: 'Bevels, navy title bars and a teal desktop.', swatches: ['#d4cfc0', '#1c3d9e', '#00727a', '#a3204a'] },
-  { id: 'cyberpunk', era: '2077', name: 'Cyberpunk', blurb: 'Neon in the rain: acid yellow, magenta and a flickering sign.', swatches: ['#0d0b16', '#f5e64b', '#ff2a6d', '#00f0ff'] },
-  { id: 'starship', era: '2350', name: 'Starship', blurb: 'A bridge console: rounded panels in orange and lavender, stars at warp.', swatches: ['#000000', '#ff9c3d', '#9999ff', '#cc6699'] },
-  { id: 'signal', era: '????', name: 'Signal', blurb: 'A transmission from somewhere else: glyphs, a beacon, bioluminescent green.', swatches: ['#050c09', '#3dffb0', '#c86bff', '#3ad7ff'] },
-  { id: 'dark', era: 'Now', name: 'Night shift', blurb: 'Calm, warm and dense. The default.', swatches: ['#15130f', '#ffb347', '#4fd1c5', '#ff8fa3'] },
-  { id: 'light', era: 'Now', name: 'Paper', blurb: 'The same, printed on warm paper.', swatches: ['#f3ede0', '#c47400', '#1a9484', '#d8607b'] },
-  { id: 'vapor', era: 'Now', name: 'Vapor', blurb: 'Frosted glass over soft pastel light, like a current OS.', swatches: ['#fbfbff', '#7c5cff', '#ff6fa8', '#22b8cf'] },
-  { id: 'vapornight', era: 'Now', name: 'Vapor night', blurb: 'The same glass after dark: deep indigo with neon pastel light.', swatches: ['#141230', '#9d85ff', '#ff7eb6', '#4fd8eb'] },
+  { id: 'ronin', era: '1645', name: 'Ronin', blurb: t('The Musashi era as an old notebook: sumi ink on tea-stained paper, a brushed ensō, a red seal.'), swatches: ['#efe4c8', '#1b1712', '#b0341f', '#3e5566'] },
+  { id: 'ukiyoe', era: '1830', name: 'Ukiyo-e', blurb: t('A woodblock print: indigo waves and a red sun on washi paper.'), swatches: ['#f3ebd9', '#c8402e', '#2b5a8c', '#1f2a44'] },
+  { id: 'steampunk', era: '1889', name: 'Steampunk', blurb: t('Brass, rivets and mahogany, with a gauge for your keys.'), swatches: ['#1d120a', '#d4a24c', '#4fae9b', '#d0703f'] },
+  { id: 'ramen', era: '1958', name: 'Ramen shop', blurb: t('A late-night stall: red noren, a paper lantern, steam off the bowl.'), swatches: ['#1b1310', '#f2a03d', '#d93b30', '#7fc4b0'] },
+  { id: 'phosphor', era: '1977', name: 'Phosphor', blurb: t('Amber terminal glow, scanlines and a boot sequence.'), swatches: ['#0d0a04', '#ffb000', '#62e08a', '#ffc870'] },
+  { id: 'arcade', era: '1984', name: 'Arcade', blurb: t('Neon on black, pixel type, a high-score table for your fingers.'), swatches: ['#04040a', '#ffe14d', '#29f0ff', '#ff3df0'] },
+  { id: 'synthwave', era: '1986', name: 'Synthwave', blurb: t('A sunset over an endless grid.'), swatches: ['#120f30', '#ff9e5e', '#4fe3f0', '#ff6ec7'] },
+  { id: 'anime', era: '1995', name: 'Anime', blurb: t('Cel paint and bold outlines: speed lines, petals and today as an episode.'), swatches: ['#fffaf2', '#ff4f7b', '#29a8e0', '#2a1f3d'] },
+  { id: 'beige', era: '1996', name: 'Beige Box', blurb: t('Bevels, navy title bars and a teal desktop.'), swatches: ['#d4cfc0', '#1c3d9e', '#00727a', '#a3204a'] },
+  { id: 'cyberpunk', era: '2077', name: 'Cyberpunk', blurb: t('Neon in the rain: acid yellow, magenta and a flickering sign.'), swatches: ['#0d0b16', '#f5e64b', '#ff2a6d', '#00f0ff'] },
+  { id: 'starship', era: '2350', name: 'Starship', blurb: t('A bridge console: rounded panels in orange and lavender, stars at warp.'), swatches: ['#000000', '#ff9c3d', '#9999ff', '#cc6699'] },
+  { id: 'signal', era: '????', name: 'Signal', blurb: t('A transmission from somewhere else: glyphs, a beacon, bioluminescent green.'), swatches: ['#050c09', '#3dffb0', '#c86bff', '#3ad7ff'] },
+  { id: 'dark', era: t('Now||the era of today'), name: 'Night shift', blurb: t('Calm, warm and dense. The default.'), swatches: ['#15130f', '#ffb347', '#4fd1c5', '#ff8fa3'] },
+  { id: 'light', era: t('Now||the era of today'), name: 'Paper', blurb: t('The same, printed on warm paper.'), swatches: ['#f3ede0', '#c47400', '#1a9484', '#d8607b'] },
+  { id: 'vapor', era: t('Now||the era of today'), name: 'Vapor', blurb: t('Frosted glass over soft pastel light, like a current OS.'), swatches: ['#fbfbff', '#7c5cff', '#ff6fa8', '#22b8cf'] },
+  { id: 'vapornight', era: t('Now||the era of today'), name: 'Vapor night', blurb: t('The same glass after dark: deep indigo with neon pastel light.'), swatches: ['#141230', '#9d85ff', '#ff7eb6', '#4fd8eb'] },
 ];
 
 /** Mixtape plays a different era each local day. */

@@ -4,6 +4,7 @@
 
 use crate::db::{self, LANE_ACTIVITY, LANE_APP, LANE_DOC, LANE_TAG, NATIVE_SOURCE};
 use crate::tracker::Seg;
+use crate::words::fill;
 use anyhow::Result;
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -254,7 +255,7 @@ pub fn apps(conn: &Connection, from: &str, to: &str, live: &[Seg]) -> Result<Vec
     let mut out: Vec<AppTotal> = by_app
         .into_values()
         .map(|mut a| {
-            a.name = names.get(&a.app_id).cloned().unwrap_or_else(|| format!("App {}", a.app_id));
+            a.name = names.get(&a.app_id).cloned().unwrap_or_else(|| fill("App {n}", &[("n", &a.app_id)]));
             a
         })
         .collect();
@@ -376,7 +377,7 @@ pub fn app_keys(conn: &Connection, from: &str, to: &str) -> Result<Vec<AppKeys>>
     let mut out: Vec<AppKeys> = by_app
         .into_iter()
         .map(|(app_id, keys)| AppKeys {
-            name: names.get(&app_id).cloned().unwrap_or_else(|| format!("App {app_id}")),
+            name: names.get(&app_id).cloned().unwrap_or_else(|| fill("App {n}", &[("n", &app_id)])),
             total: keys.values().sum(),
             app_id,
             keys,

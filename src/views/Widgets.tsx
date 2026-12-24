@@ -1,6 +1,7 @@
 import { Panel } from '../ds/katsudo';
 import { formatCount } from '../lib';
 import { bucketMax, useLive } from '../live';
+import { t } from '../words';
 
 /** Keys and clicks for each hour of a day, as paired bars. */
 export function HourBars({ hourly, live }: { hourly: { hour: number; keys: number; clicks: number }[]; live?: boolean }) {
@@ -11,7 +12,7 @@ export function HourBars({ hourly, live }: { hourly: { hour: number; keys: numbe
       <div className="hours">
         {hourly.map((h) => (
           <div key={h.hour} className={`hours-col${live && h.hour === now ? ' is-now' : ''}`}
-            data-hint={`${String(h.hour).padStart(2, '0')}:00 · ${formatCount(h.keys)} keys · ${formatCount(h.clicks)} clicks`}>
+            data-hint={`${String(h.hour).padStart(2, '0')}:00 · ${t('{keys} keys · {clicks} clicks', { keys: formatCount(h.keys), clicks: formatCount(h.clicks) })}`}>
             <i className="c" style={{ height: `${(h.clicks / peak) * 100}%` }} />
             <i className="k" style={{ height: `${(h.keys / peak) * 100}%` }} />
           </div>
@@ -43,18 +44,18 @@ export function LivePanel() {
   const { live, history } = useLive();
   const series = bucketMax(history, 5);
   return (
-    <Panel title="Keys per second · live">
+    <Panel title={t('Keys per second · live')}>
       <div className="live">
         <div>
           <div className="live-value">{live?.kps ?? 0}</div>
-          <div className="data-sm muted">peak {live?.peak_kps ?? 0} today</div>
+          <div className="data-sm muted">{t('peak {n} today', { n: live?.peak_kps ?? 0 })}</div>
         </div>
         <div className="live-spark">
           <LiveTrace values={series} />
         </div>
       </div>
       <p className="text-small faint" style={{ margin: 'var(--space-3) 0 0' }}>
-        Counted the moment a key goes down, sampled every 20 ms. Held keys count once.
+        {t('Counted the moment a key goes down, sampled every 20 ms. Held keys count once.')}
       </p>
     </Panel>
   );

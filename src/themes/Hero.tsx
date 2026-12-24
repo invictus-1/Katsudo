@@ -5,6 +5,7 @@ import { RamenArt, SteamArt, UkiyoeArt } from './EarlyArt';
 import { AnimeArt, episode, SignalArt, StarshipArt, VaporArt } from './FutureArt';
 import { CyberArt } from './CyberArt';
 import { RoninArt, SlashTitle } from './RoninArt';
+import { percent, t } from '../words';
 
 interface HeroProps {
   theme: ThemeId;
@@ -17,22 +18,22 @@ interface HeroProps {
 }
 
 const EYEBROW: Record<ThemeId, string> = {
-  ronin: 'A ronin’s notebook · today',
-  ukiyoe: 'The floating world · today',
-  steampunk: 'Engine room · the day’s log',
-  ramen: 'Open late · today',
-  anime: 'Episode',
-  cyberpunk: 'Night city · live feed',
-  starship: 'Bridge · activity log',
-  signal: 'Transmission received · today',
-  vapor: 'Today',
-  vapornight: 'Tonight',
+  ronin: t('A ronin’s notebook · today'),
+  ukiyoe: t('The floating world · today'),
+  steampunk: t('Engine room · the day’s log'),
+  ramen: t('Open late · today'),
+  anime: '',
+  cyberpunk: t('Night city · live feed'),
+  starship: t('Bridge · activity log'),
+  signal: t('Transmission received · today'),
+  vapor: t('Today'),
+  vapornight: t('Tonight'),
   phosphor: '> katsudo --today',
   arcade: '1UP · PLAYER ONE',
-  synthwave: 'NOW TRACKING',
+  synthwave: t('NOW TRACKING'),
   beige: 'C:\\KATSUDO\\TODAY.LOG',
-  dark: 'Today',
-  light: 'Today',
+  dark: t('Today'),
+  light: t('Today'),
 };
 
 /** The Today header: the day's name over era-specific art, with a live keys-per-second readout. */
@@ -56,15 +57,15 @@ export function Hero(p: HeroProps) {
         {(p.theme === 'dark' || p.theme === 'light') && <LanesArt />}
       </div>
       <div className="hero-text">
-        <div className="hero-eyebrow">{p.theme === 'anime' ? `Episode ${episode()}` : EYEBROW[p.theme]}</div>
+        <div className="hero-eyebrow">{p.theme === 'anime' ? t('Episode {n}', { n: episode() }) : EYEBROW[p.theme]}</div>
         {p.theme === 'ronin' ? <SlashTitle text={p.weekday} /> : <h1 className="hero-title">{p.weekday}</h1>}
-        <p className="hero-sub">{p.date} · so far today</p>
+        <p className="hero-sub">{p.date} · {t('so far today')}</p>
       </div>
       <div className="hero-live" aria-live="off">
-        <div className="hero-live-label">{p.theme === 'arcade' ? 'HI-SCORE' : 'Keys / sec'}</div>
+        <div className="hero-live-label">{p.theme === 'arcade' ? 'HI-SCORE' : t('Keys / sec')}</div>
         <div className="hero-live-value">{p.kps}</div>
         <div className="hero-live-foot">
-          peak {p.peak} · {formatCount(p.keysToday)} today
+          {t('peak {peak} · {n} today', { peak: p.peak, n: formatCount(p.keysToday) })}
         </div>
       </div>
     </section>
@@ -175,7 +176,7 @@ function PhosphorArt({ hourly }: { hourly: number[] }) {
           <div className="ph-boot">
             <div>KATSUDO TERMINAL // LOCAL ONLY</div>
             <div>&gt; KEYS --BY-HOUR</div>
-            <div>{top ? `PEAK ${pad2(hourly.indexOf(top))}:00  ${formatCount(top)} KEYS` : 'NO INPUT YET'}</div>
+            <div>{top ? t('PEAK {hour}:00  {n} KEYS', { hour: pad2(hourly.indexOf(top)), n: formatCount(top) }) : t('NO INPUT YET')}</div>
           </div>
           <div>{bars.slice(0, now + 1)}<span className="ph-cursor">█</span>{' '.repeat(Math.max(0, 23 - now))}</div>
           <div className="ph-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
@@ -237,21 +238,21 @@ function BeigeArt() {
   return (
     <div className="bx">
       <div className="bx-icons">
-        {['KEYS', 'CLICKS', 'TIMELINE', 'BACKUP', 'TAGS'].map((n) => (
+        {[t('Keys'), t('Clicks'), t('Timeline'), t('Backup'), t('Tags')].map((n) => n.toUpperCase()).map((n) => (
           <div key={n} className="bx-icon"><i /><span>{n}</span></div>
         ))}
       </div>
       <div className="bx-window">
         <div className="bx-title"><span>KATSUDO.EXE</span><b>_ □ ×</b></div>
         <div className="bx-body">
-          <div>Recording today… {Math.round(dayDone * 100)}% of the day</div>
+          <div>{t('Recording today… {percent} of the day', { percent: percent(dayDone) })}</div>
           <div className="bx-progress">
             {Array.from({ length: blocks }, (_, i) => <i key={i} className={i < Math.round(dayDone * blocks) ? 'on' : ''} />)}
           </div>
         </div>
       </div>
       <div className="bx-taskbar">
-        <b className="bx-start"><i />Start</b>
+        <b className="bx-start"><i />{t('Start||Windows\' Start button')}</b>
         <span className="bx-task">KATSUDO.EXE</span>
         <span className="bx-tray">{pad2(d.getHours())}:{pad2(d.getMinutes())}</span>
       </div>

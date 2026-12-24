@@ -1,0 +1,110 @@
+{
+ "DAILY AVERAGE ({n} DAYS)": [
+  "DAILY AVERAGE ({n} DAY)",
+  "DAILY AVERAGE ({n} DAYS)"
+ ],
+ "Found {n} days, {range}.": [
+  "Found {n} day, {range}.",
+  "Found {n} days, {range}."
+ ],
+ "Heatmap of clicks across {n} screens": [
+  "Heatmap of clicks across {n} screen",
+  "Heatmap of clicks across {n} screens"
+ ],
+ "Heatmap of pointer movement across {n} screens": [
+  "Heatmap of pointer movement across {n} screen",
+  "Heatmap of pointer movement across {n} screens"
+ ],
+ "Import {n} days": [
+  "Import {n} day",
+  "Import {n} days"
+ ],
+ "Import {pulses} pulses from {n} computers": [
+  "Import {pulses} pulses from {n} computer",
+  "Import {pulses} pulses from {n} computers"
+ ],
+ "Last {n} days": [
+  "Last {n} day",
+  "Last {n} days"
+ ],
+ "Saved {n} images to {folder}": [
+  "Saved {n} image to {folder}",
+  "Saved {n} images to {folder}"
+ ],
+ "{name}: {n} pulses since {day}.": [
+  "{name}: {n} pulse since {day}.",
+  "{name}: {n} pulses since {day}."
+ ],
+ "{name}: {n} pulses.": [
+  "{name}: {n} pulse.",
+  "{name}: {n} pulses."
+ ],
+ "{n} MORE ITEMS": [
+  "{n} MORE ITEM",
+  "{n} MORE ITEMS"
+ ],
+ "{n} active days": [
+  "{n} active day",
+  "{n} active days"
+ ],
+ "{n} apps": [
+  "{n} app",
+  "{n} apps"
+ ],
+ "{n} apps were new this year. The biggest newcomer: {app}, {h} h.": [
+  "{n} app was new this year: {app}, {h} h.",
+  "{n} apps were new this year. The biggest newcomer: {app}, {h} h."
+ ],
+ "{n} clicks": [
+  "{n} click",
+  "{n} clicks"
+ ],
+ "{n} clicks placed. Any imported from WhatPulse are fitted to your monitors as they are now.": [
+  "{n} click placed. Any imported from WhatPulse are fitted to your monitors as they are now.",
+  "{n} clicks placed. Any imported from WhatPulse are fitted to your monitors as they are now."
+ ],
+ "{n} days": [
+  "{n} day",
+  "{n} days"
+ ],
+ "{n} days before": [
+  "{n} day before",
+  "{n} days before"
+ ],
+ "{n} days in a row": [
+  "{n} day in a row",
+  "{n} days in a row"
+ ],
+ "{n} hidden from the cards": [
+  "{n} hidden from the cards",
+  "{n} hidden from the cards"
+ ],
+ "{n} keys": [
+  "{n} key",
+  "{n} keys"
+ ],
+ "{n} of them overlap data Katsudō already has; Katsudō's own data is kept for those hours.": [
+  "{n} of them overlaps data Katsudō already has; Katsudō's own data is kept for those hours.",
+  "{n} of them overlap data Katsudō already has; Katsudō's own data is kept for those hours."
+ ],
+ "{n} sessions": [
+  "{n} session",
+  "{n} sessions"
+ ],
+ "{n} short detours": [
+  "{n} short detour",
+  "{n} short detours"
+ ],
+ "{n} streams": [
+  "{n} stream",
+  "{n} streams"
+ ],
+ "{n} times": [
+  "{n} time",
+  "{n} times"
+ ],
+ "{year} only has {n} days of data.": [
+  "{year} only has {n} day of data.",
+  "{year} only has {n} days of data."
+ ]
+}

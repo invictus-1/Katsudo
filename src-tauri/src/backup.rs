@@ -6,6 +6,7 @@
 
 use crate::problem_list::Problem;
 use crate::trouble;
+use crate::words::{fill, tr};
 use anyhow::{anyhow, Result};
 use chrono::{Datelike, Local, TimeZone};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, MAIN_DB};
@@ -144,7 +145,7 @@ impl Staged {
                 Err(e) => return Err(e.into()),
             }
         }
-        Err(anyhow!("Couldn't reserve a temporary file."))
+        Err(anyhow!(tr("Couldn't reserve a temporary file.")))
     }
 
     #[cfg(windows)]
@@ -183,7 +184,7 @@ impl Staged {
     fn publish(&self, dest: &Path) -> Result<()> {
         #[cfg(windows)]
         if !self.owns(&std::fs::File::open(&self.path)?) {
-            return Err(anyhow!("The temporary copy changed. Nothing was saved."));
+            return Err(anyhow!(tr("The temporary copy changed. Nothing was saved.")));
         }
         self.owner.sync_all()?;
         Ok(std::fs::rename(&self.path, dest)?)
@@ -220,7 +221,7 @@ fn room_for(needs: u64, free: Option<u64>) -> Result<()> {
     match free {
         Some(free) if free < needs.saturating_add(SPARE) => Err(anyhow::Error::from(rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
-            Some(format!("There isn't enough room on the disk for a copy: it needs {} MB, and {} MB are free.", (needs + SPARE) >> 20, free >> 20)),
+            Some(fill("There isn't enough room on the disk for a copy: it needs {needed} MB, and {free} MB are free.", &[("needed", &((needs + SPARE) >> 20)), ("free", &(free >> 20))])),
         ))),
         _ => Ok(()),
     }
@@ -269,7 +270,7 @@ pub fn export_to(db_path: &Path, dest: &Path) -> Result<()> {
 
 /// As `export_to`; `first` gets the new copy before anything at `dest` is replaced.
 fn export_after(db_path: &Path, dest: &Path, first: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let tmp = copy_to(db_path, dest.parent().ok_or_else(|| anyhow!("Choose an export folder."))?)?;
+    let tmp = copy_to(db_path, dest.parent().ok_or_else(|| anyhow!(tr("Choose an export folder.")))?)?;
     verify(&tmp.path).and_then(|_| first(&tmp.path)).and_then(|_| tmp.publish(dest))
         .inspect_err(|_| tmp.discard())
 }
@@ -323,7 +324,7 @@ pub fn export_synced(db_path: &Path, dest: &Path, data_dir: &Path) -> Result<()>
             false => Ok(()),
         };
         keep().map_err(|e: anyhow::Error| {
-            let text = format!("After going back to a backup, Katsudō keeps a copy of this PC's file in the sync folder before it writes a new one. That copy couldn't be made, so nothing was synced. Check that the disk isn't full. ({e})");
+            let text = fill("After going back to a backup, Katsudō keeps a copy of this PC's file in the sync folder before it writes a new one. That copy couldn't be made, so nothing was synced. Check that the disk isn't full. ({error})", &[("error", &e)]);
             e.context(text)
         })
     })
@@ -565,7 +566,7 @@ fn unused_pair(data_dir: &Path, stem: &str) -> Result<PathBuf> {
             return Ok(path);
         }
     }
-    Err(anyhow!("Couldn't reserve a place for the damaged database."))
+    Err(anyhow!(tr("Couldn't reserve a place for the damaged database.")))
 }
 
 #[test]
@@ -591,7 +592,7 @@ fn copy_damaged(db_path: &Path, data_dir: &Path) -> Result<PathBuf> {
     let has_log = log.try_exists()? && log.metadata()?.len() > 0;
     let copied = preserve(db_path, &kept).and_then(|_| if has_log { preserve(&log, &wal(&kept)) } else { Ok(()) });
     if let Err(e) = copied {
-        let text = format!("Katsudō couldn't finish saving a copy of the damaged database, so it wasn't restored. An incomplete copy may remain. Check that the disk isn't full. ({e})");
+        let text = fill("Katsudō couldn't finish saving a copy of the damaged database, so it wasn't restored. An incomplete copy may remain. Check that the disk isn't full. ({error})", &[("error", &e)]);
         return Err(anyhow::Error::from(e).context(text));
     }
     Ok(kept)
@@ -684,7 +685,7 @@ fn restore_from(new: &Path, write: &mut Connection, db_path: &Path, data_dir: &P
     let damaged = match run_keeping(db_path, data_dir, "pre-restore", Some(file)) {
         Ok(b) => !b.verified, // SQLite can copy some damaged files without noticing, and leave things out
         Err(e) if crate::db::damaged(&e) => true,
-        Err(e) if crate::db::unreadable(&e) => return Err(e.context("A part of the database can't be read, so nothing was changed. The disk may be failing")),
+        Err(e) if crate::db::unreadable(&e) => return Err(e.context(tr("A part of the database can't be read, so nothing was changed. The disk may be failing"))),
         Err(e) => return Err(e),
     };
     // Opening a missing file would create an empty one and restore that: look again.
@@ -706,10 +707,10 @@ fn restore_from(new: &Path, write: &mut Connection, db_path: &Path, data_dir: &P
             // Still the damaged one, so this copy is of no use, and every try would leave another.
             let _ = std::fs::remove_file(&copy);
             let _ = std::fs::remove_file(wal(&copy));
-            Err(e.context("Katsudō is still using its database, so nothing was changed. Wait for an import or a sync to finish, then try again"))
+            Err(e.context(tr("Katsudō is still using its database, so nothing was changed. Wait for an import or a sync to finish, then try again")))
         }
         (Err(e), Some(copy)) => {
-            let text = format!("The backup couldn't be restored completely. The damaged database is kept as {}. ({e})", copy.file_name().unwrap_or_default().to_string_lossy());
+            let text = fill("The backup couldn't be restored completely. The damaged database is kept as {file}. ({error})", &[("file", &copy.file_name().unwrap_or_default().to_string_lossy()), ("error", &e)]);
             Err(e.context(text))
         }
         (Err(e), None) => Err(e),

@@ -25,6 +25,7 @@ mod tracker;
 mod trouble;
 mod updates;
 mod win;
+mod words;
 
 use problem_list::Problem;
 use problems::Detail;
@@ -39,6 +40,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use trouble::note;
+use words::{fill, tr};
 
 /// Passed by the autostart entry: start in the tray without showing the window.
 const MINIMIZED_ARG: &str = "--minimized";
@@ -216,11 +218,11 @@ fn save_png(path: String, data: String) -> CmdResult<()> {
     use base64::Engine as _;
     let path = PathBuf::from(path);
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
-        return Err("Images are saved as .png files.".into());
+        return Err(tr("Images are saved as .png files.").into());
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(err)?;
     if !bytes.starts_with(b"\x89PNG") {
-        return Err("That isn't a PNG image.".into());
+        return Err(tr("That isn't a PNG image.").into());
     }
     std::fs::write(&path, bytes).map_err(err)
 }
@@ -330,7 +332,7 @@ fn clock(s: &str) -> Option<u32> {
 fn save_csv(path: String, data: String) -> CmdResult<()> {
     let path = PathBuf::from(path);
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
-        return Err("Reports are saved as .csv files.".into());
+        return Err(tr("Reports are saved as .csv files.").into());
     }
     // A byte-order mark so Excel reads the UTF-8 (app names, kanji) correctly.
     std::fs::write(&path, [b"\xEF\xBB\xBF".as_slice(), data.as_bytes()].concat()).map_err(err)
@@ -535,6 +537,8 @@ fn set_paused(state: State<AppState>, minutes: Option<i64>) {
 
 #[derive(Serialize)]
 struct Settings {
+    /// Chosen in Settings, or "" for the one of Windows.
+    language: &'static str,
     idle_minutes: u64,
     track_titles: bool,
     skip_private: bool,
@@ -565,10 +569,50 @@ struct Settings {
     night_at: String,
 }
 
+/// The language chosen in Settings. None is the one of Windows, and so is anything Katsudō doesn't speak.
+fn chosen_language(conn: &Connection) -> Option<words::Lang> {
+    db::get_setting(conn, "language").and_then(|v| words::Lang::from_tag(&v))
+}
+
+/// How a date and time is written in a message box.
+fn date_format() -> &'static str {
+    use words::Lang::*;
+    match words::lang() {
+        En => "%-d %B %Y, %H:%M",
+        De => "%-d.%-m.%Y, %H:%M",
+        Es => "%-d/%-m/%Y, %H:%M",
+        Ru => "%d.%m.%Y, %H:%M",
+        Zh | Ja => "%Y年%-m月%-d日 %H:%M",
+        Ko => "%Y년 %-m월 %-d일 %H:%M",
+    }
+}
+
+/// The texts of the page's language. It asks before it shows anything.
+#[tauri::command]
+fn words() -> tauri::ipc::Response {
+    tauri::ipc::Response::new(words::json(words::lang()))
+}
+
+/// The tray's menu, to be named again in another language.
+struct TrayItems([MenuItem<tauri::Wry>; 4]);
+
+fn name_tray(app: &AppHandle) {
+    if let Some(items) = app.try_state::<TrayItems>() {
+        let names = [tr("Open Katsudō"), tr("Pause tracking for 1 hour"), tr("Resume tracking"), tr("Quit")];
+        for (item, name) in items.0.iter().zip(names) {
+            let _ = item.set_text(name);
+        }
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(tr("Katsudō: tracking")));
+    }
+}
+
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
     let conn = state.0.read.lock().map_err(err)?;
     Ok(Settings {
+        language: chosen_language(&conn).map_or("", words::Lang::tag),
         idle_minutes: db::get_setting(&conn, "idle_minutes").and_then(|v| v.parse().ok()).unwrap_or(5),
         track_titles: db::get_bool(&conn, "track_titles", true),
         skip_private: tracker::skip_private(&conn),
@@ -654,11 +698,29 @@ fn save_tracking(conn: &Connection, c: &tracker::Control, key: &str, value: &str
         "track_titles" => &c.track_titles,
         "skip_private" => &c.skip_private,
         "track_input" => &c.track_input,
-        _ => anyhow::bail!("Unknown recording preference."),
+        _ => anyhow::bail!(tr("Unknown recording preference.")),
     };
-    if !matches!(value, "true" | "false") { anyhow::bail!("Choose on or off."); }
+    if !matches!(value, "true" | "false") { anyhow::bail!(tr("Choose on or off.")); }
     db::set_setting(conn, key, value)?;
     flag.store(value == "true", Ordering::SeqCst);
+    Ok(())
+}
+
+#[test]
+fn the_chosen_language_is_kept_and_a_damaged_one_is_that_of_windows() -> anyhow::Result<()> {
+    let conn = Connection::open_in_memory()?;
+    db::migrate(&conn)?;
+    assert_eq!(chosen_language(&conn), None);
+    for l in words::Lang::ALL {
+        db::set_setting(&conn, "language", l.tag())?;
+        assert_eq!(chosen_language(&conn), Some(l));
+        words::speak(chosen_language(&conn));
+        assert_eq!(words::lang(), l);
+    }
+    for damaged in ["", "xx", "\u{fffd}\0", "germ", "7"] {
+        db::set_setting(&conn, "language", damaged)?;
+        assert_eq!(chosen_language(&conn), None, "{damaged:?}");
+    }
     Ok(())
 }
 
@@ -678,9 +740,20 @@ fn a_refused_change_cannot_silently_turn_recording_on() -> anyhow::Result<()> {
 }
 
 #[tauri::command]
-fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<()> {
+fn set_setting(app: AppHandle, state: State<AppState>, key: String, value: String) -> CmdResult<()> {
     let c = &state.0.control;
     match key.as_str() {
+        "language" => {
+            if !value.is_empty() && !words::Lang::ALL.iter().any(|l| l.tag() == value) {
+                return Err(format!("unknown language {value}"));
+            }
+            let conn = state.0.write.lock().map_err(err)?;
+            db::set_setting(&conn, &key, &value).inspect_err(|e| trouble::failed_db(Problem::Save, e)).map_err(err)?;
+            drop(conn);
+            words::speak(words::Lang::from_tag(&value));
+            name_tray(&app);
+            return Ok(());
+        }
         "idle_minutes" => {
             let m: u64 = value.parse().map_err(err)?;
             c.idle_threshold_secs.store(m.clamp(1, 60) * 60, Ordering::Relaxed);
@@ -701,10 +774,10 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
             }
         }
         "flow_minutes" => {
-            value.parse::<i64>().ok().filter(|m| (5..=240).contains(m)).ok_or("Flow needs 5 to 240 minutes.")?;
+            value.parse::<i64>().ok().filter(|m| (5..=240).contains(m)).ok_or(tr("Flow needs 5 to 240 minutes."))?;
         }
         "break_minutes" => {
-            value.parse::<i64>().ok().filter(|m| (15..=240).contains(m)).ok_or("Nudges need 15 to 240 minutes.")?;
+            value.parse::<i64>().ok().filter(|m| (15..=240).contains(m)).ok_or(tr("Nudges need 15 to 240 minutes."))?;
         }
         "break_nudges" => {}
         "hands" => {
@@ -712,7 +785,7 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
         }
         "sync_dir" => {
             if !value.is_empty() && !std::path::Path::new(&value).is_dir() {
-                return Err("That folder doesn't exist.".into());
+                return Err(tr("That folder doesn't exist.").into());
             }
         }
         "flow_skip" => {
@@ -722,7 +795,7 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
             goals::parse(&value)?;
         }
         "day_at" | "night_at" => {
-            clock(&value).ok_or("That is not a time of day.")?;
+            clock(&value).ok_or(tr("That is not a time of day."))?;
         }
         "goals_on" | "goal_notes" | "theme_day" | "theme_night" => {}
         "nightly_backup" | "theme" | "ui_scale" | "welcome" | "motion" | "roadmap" => {}
@@ -769,7 +842,7 @@ fn get_admin() -> Admin {
 #[tauri::command]
 async fn set_admin(enabled: bool) -> CmdResult<()> {
     if !is_installed_copy() {
-        return Err("Only an installed Katsudō can change this.".into());
+        return Err(tr("Only an installed Katsudō can change this.").into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         elevation::set_counter(enabled)?;
@@ -788,10 +861,10 @@ async fn set_admin(enabled: bool) -> CmdResult<()> {
 #[tauri::command]
 fn open_link(url: String) -> CmdResult<()> {
     if !url.starts_with("https://") {
-        return Err("Only web links open from here.".into());
+        return Err(tr("Only web links open from here.").into());
     }
     if elevation::is_elevated() {
-        return if elevation::open_unelevated(&url) { Ok(()) } else { Err("Couldn't open the link.".into()) };
+        return if elevation::open_unelevated(&url) { Ok(()) } else { Err(tr("Couldn't open the link.").into()) };
     }
     tauri_plugin_opener::open_url(&url, None::<&str>).map_err(err)
 }
@@ -913,7 +986,7 @@ struct ImportStatus {
 static TRANSFER: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 fn transfer() -> anyhow::Result<std::sync::RwLockReadGuard<'static, ()>> {
-    TRANSFER.try_read().map_err(|_| anyhow::anyhow!("A restore is in progress. Try again when it finishes."))
+    TRANSFER.try_read().map_err(|_| anyhow::anyhow!(tr("A restore is in progress. Try again when it finishes.")))
 }
 
 #[test]
@@ -938,14 +1011,14 @@ fn run_import_job(
 ) -> anyhow::Result<Vec<import::Stat>> {
     let _transfer = transfer()?;
     if s.import_busy.swap(true, Ordering::SeqCst) {
-        return Err(anyhow::anyhow!("Another import is running."));
+        return Err(anyhow::anyhow!(tr("Another import is running.")));
     }
     s.control.import_cancel.store(false, Ordering::SeqCst);
     // In this order: Katsudō sets the first before it stops the import.
     if s.control.quit.load(Ordering::SeqCst) {
         s.control.import_cancel.store(true, Ordering::SeqCst);
     }
-    *s.import_now.lock().unwrap() = Some(import::Progress { kind: kind.into(), phase: "Starting".into(), done: 0, total: 0 });
+    *s.import_now.lock().unwrap() = Some(import::Progress { kind: kind.into(), phase: tr("Starting").into(), done: 0, total: 0 });
     let emit = |p: import::Progress| {
         *s.import_now.lock().unwrap() = Some(p.clone());
         let _ = app.emit("import-progress", p);
@@ -1167,7 +1240,7 @@ async fn export_pc(state: State<'_, AppState>, path: String) -> CmdResult<()> {
 #[tauri::command]
 async fn remove_pc(state: State<'_, AppState>, device: String) -> CmdResult<()> {
     if !device.starts_with("pc:") {
-        return Err("Only another PC's history can be removed here.".into());
+        return Err(tr("Only another PC's history can be removed here.").into());
     }
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
@@ -1212,7 +1285,7 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
     let Some(dir) = dir else { return Ok(Vec::new()) };
     let dir = PathBuf::from(dir);
     if !dir.is_dir() {
-        return Err(anyhow::anyhow!("The sync folder {} isn't there.", dir.display()));
+        return Err(anyhow::anyhow!(fill("The sync folder {folder} isn't there.", &[("folder", &dir.display())])));
     }
     let safe: String = own.1.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let mine = dir.join(format!("katsudo-{safe}-{}.db", &own.0[..own.0.len().min(8)]));
@@ -1241,13 +1314,13 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
         }
         let shown = path.to_string_lossy().into_owned();
         let done = run_import_job(app, s, import::katsudo::KIND, |ctx| {
-            ctx.report("Backing up Katsudō first", 0, 1)?;
+            ctx.report(tr("Backing up Katsudō first"), 0, 1)?;
             backup::run(&s.db_path, &s.data_dir, "pre-sync")?;
             let mut conn = import_database(s)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let summary = import::katsudo::import(&src, &tx, ctx, &shown)?;
             tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![key, modified.to_string()])?;
-            ctx.report("Saving", 1, 1)?;
+            ctx.report(tr("Saving"), 1, 1)?;
             tx.commit()?;
             let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
             Ok(summary)
@@ -1304,9 +1377,9 @@ async fn import_run(app: AppHandle, state: State<'_, AppState>, kind: String, pa
         let job_kind = kind.clone();
         run_import_job(&app, &s, &job_kind, |ctx| {
             let file = resolve_import_path(&kind, &path);
-            ctx.report("Backing up Katsudō first", 0, 1)?;
+            ctx.report(tr("Backing up Katsudō first"), 0, 1)?;
             backup::run(&s.db_path, &s.data_dir, "pre-import")?;
-            ctx.report("Opening the source", 0, 1)?;
+            ctx.report(tr("Opening the source"), 0, 1)?;
             let src = open_import_source(&s, &file)?;
             let mut conn = import_database(&s)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1317,7 +1390,7 @@ async fn import_run(app: AppHandle, state: State<'_, AppState>, kind: String, pa
                 import::katsudo::KIND => import::katsudo::import(&src, &tx, ctx, &shown)?,
                 _ => return Err(anyhow::anyhow!("unknown source {kind}")),
             };
-            ctx.report("Saving", 1, 1)?;
+            ctx.report(tr("Saving"), 1, 1)?;
             tx.commit()?;
             // Fold the import's write-ahead log back into the database file.
             let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
@@ -1355,7 +1428,7 @@ async fn wp_account_import(
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         run_import_job(&app, &s, import::whatpulse_api::KIND, |ctx| {
-            ctx.report("Backing up Katsudō first", 0, 1)?;
+            ctx.report(tr("Backing up Katsudō first"), 0, 1)?;
             backup::run(&s.db_path, &s.data_dir, "pre-import")?;
             let mut conn = import_database(&s)?;
             let summary = import::whatpulse_api::import(&mut conn, ctx, &user, &token, &choices)?;
@@ -1391,10 +1464,10 @@ async fn backup_now(state: State<'_, AppState>) -> CmdResult<backup::BackupInfo>
 
 /// The answer is the name of the file a damaged database was kept as, if it was damaged.
 #[tauri::command]
-async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<Option<String>> {
+async fn restore_backup(app: AppHandle, state: State<'_, AppState>, file: String) -> CmdResult<Option<String>> {
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _exclusive = TRANSFER.try_write().map_err(|_| anyhow::anyhow!("Wait for the current transfer to finish and then restore again."))?;
+        let _exclusive = TRANSFER.try_write().map_err(|_| anyhow::anyhow!(tr("Wait for the current transfer to finish and then restore again.")))?;
         let history = backup::HISTORY.write().unwrap_or_else(|e| e.into_inner());
         let mut conn = s.write.lock().map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let done = backup::restore(&mut conn, &s.db_path, &s.data_dir, &file).inspect_err(|e| trouble::failed(Problem::Restore, e));
@@ -1409,6 +1482,8 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<O
         *s.control.never_record.lock().unwrap_or_else(|e| e.into_inner()) = std::mem::take(&mut *fresh.never_record.lock().unwrap_or_else(|e| e.into_inner()));
         s.control.track_input.store(fresh.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.presence_aware.store(fresh.presence_aware.load(Ordering::Relaxed), Ordering::Relaxed);
+        words::speak(chosen_language(&conn));
+        name_tray(&app);
         drop(conn);
         drop(history);
         if done.is_ok() {
@@ -1883,7 +1958,7 @@ fn paint_title_bar(w: &tauri::Window) {
 /// The page says which background its era has ("#rrggbb").
 #[tauri::command]
 fn set_title_bar(app: AppHandle, color: String) -> CmdResult<()> {
-    TITLE_BAR.store(hex_color(&color).ok_or("That is not a colour.")?, Ordering::Relaxed);
+    TITLE_BAR.store(hex_color(&color).ok_or(tr("That is not a colour."))?, Ordering::Relaxed);
     if let Some(w) = app.get_webview_window("main") {
         paint_title_bar(&w.as_ref().window());
     }
@@ -2012,7 +2087,7 @@ fn cli_import(args: &[String]) -> anyhow::Result<()> {
 fn open_database(path: &std::path::Path, data_dir: &std::path::Path) -> Connection {
     let mut tries = 0;
     // A first start has no snapshots, so there it's just a new database.
-    let mut went_back = backup::missing(path) && go_back(path, data_dir, Problem::Damaged, "is missing or empty");
+    let mut went_back = backup::missing(path) && go_back(path, data_dir, Problem::Damaged, words::key("Katsudō's database is missing or empty, so Katsudō can't start with it."));
     loop {
         match db::open(path).and_then(|c| db::migrate(&c).map(|_| c)) {
             Ok(c) => return c,
@@ -2022,7 +2097,7 @@ fn open_database(path: &std::path::Path, data_dir: &std::path::Path) -> Connecti
             }
             Err(e) => {
                 let (damaged, unreadable) = (db::damaged(&e), db::unreadable(&e));
-                if !went_back && (damaged && go_back(path, data_dir, Problem::Damaged, "is damaged") || unreadable && go_back(path, data_dir, Problem::Denied, "can't be read")) {
+                if !went_back && (damaged && go_back(path, data_dir, Problem::Damaged, words::key("Katsudō's database is damaged, so Katsudō can't start with it.")) || unreadable && go_back(path, data_dir, Problem::Denied, words::key("Katsudō's database can't be read, so Katsudō can't start with it."))) {
                     went_back = true;
                     tries = 0;
                     continue;
@@ -2031,7 +2106,7 @@ fn open_database(path: &std::path::Path, data_dir: &std::path::Path) -> Connecti
                 // Said here, and ended on purpose: not a crash to be told about next time.
                 problems::finish();
                 let what = why_not_opened(damaged, db::full(&e));
-                win::alert(&format!("Katsudō couldn't open its database, so it can't start.\n\n{what}\n\nYour history is in {}\n\n({e})", path.display()));
+                win::alert(&format!("{}\n\n{what}\n\n{}\n\n({e})", tr("Katsudō couldn't open its database, so it can't start."), fill("Your history is in {folder}", &[("folder", &path.display())])));
                 std::process::exit(1);
             }
         }
@@ -2040,11 +2115,11 @@ fn open_database(path: &std::path::Path, data_dir: &std::path::Path) -> Connecti
 
 fn why_not_opened(damaged: bool, full: bool) -> &'static str {
     if damaged {
-        "The file is damaged, and no good backup was found in the backups folder beside it. Nothing was changed, so don't delete anything: someone may still be able to save what is in it."
+        tr("The file is damaged, and no good backup was found in the backups folder beside it. Nothing was changed, so don't delete anything: someone may still be able to save what is in it.")
     } else if full {
-        "The disk is full. Make some room on it, then open Katsudō again. Nothing is lost: your history is still there."
+        tr("The disk is full. Make some room on it, then open Katsudō again. Nothing is lost: your history is still there.")
     } else {
-        "If another program is holding the file, restarting your PC lets go of it. There are backups in the backups folder beside it."
+        tr("If another program is holding the file, restarting your PC lets go of it. There are backups in the backups folder beside it.")
     }
 }
 
@@ -2068,21 +2143,24 @@ fn a_full_disk_is_called_a_full_disk() -> anyhow::Result<()> {
 
 /// Asks whether to go back to the newest good snapshot. True if that is done, false if there is none.
 /// If the answer is no, or it doesn't work, Katsudō says so and ends: nothing has changed.
-fn go_back(path: &std::path::Path, data_dir: &std::path::Path, why: Problem, what: &str) -> bool {
+fn go_back(path: &std::path::Path, data_dir: &std::path::Path, why: Problem, what: &'static str) -> bool {
     let Some((file, taken)) = backup::newest_good(data_dir) else { return false };
     trouble::note(why, problems::Detail::None);
-    let taken = chrono::DateTime::from_timestamp(taken, 0).map(|t| t.with_timezone(&chrono::Local).format("%-d %B %Y, %H:%M").to_string()).unwrap_or_default();
+    let taken = chrono::DateTime::from_timestamp(taken, 0).map(|t| t.with_timezone(&chrono::Local).format(date_format()).to_string()).unwrap_or_default();
     let gone = backup::missing(path);
-    let stays = if gone { "" } else { " The old file isn't deleted. It stays in the same folder under another name." };
+    let stays = if gone { String::new() } else { format!("\n{}", tr("The old file isn't deleted. It stays in the same folder under another name.")) };
     let end = if win::ask(&format!(
-        "Katsudō's database {what}, so Katsudō can't start with it.\n\nThere is a good backup from {taken}. What was counted after that isn't in it, and your settings go back too, including window titles, private browsing and the sync folder.\n\nGo back to that backup?{stays}"
+        "{}\n\n{}\n\n{}{stays}",
+        tr(what),
+        fill("There is a good backup from {when}. What was counted after that isn't in it, and your settings go back too, including window titles, private browsing and the sync folder.", &[("when", &taken)]),
+        tr("Go back to that backup?")
     )) {
         let Err(e) = backup::replace_damaged(path, data_dir, &file) else { return true };
         trouble::failed(Problem::Restore, &e);
-        format!("The backup couldn't be put in place, so nothing was changed.\n\nCheck that the disk isn't full and restart your PC, then open Katsudō again. It will ask once more.\n\n({e})")
+        format!("{}\n\n{}\n\n({e})", tr("The backup couldn't be put in place, so nothing was changed."), tr("Check that the disk isn't full and restart your PC, then open Katsudō again. It will ask once more."))
     } else {
-        let over = if gone { "\n\nTo start over with an empty history instead, move the backups folder somewhere else first." } else { "" };
-        format!("Nothing was changed, and Katsudō closes now. It will ask again the next time you open it.{over}\n\nEverything is in {}", data_dir.display())
+        let over = if gone { format!("\n\n{}", tr("To start over with an empty history instead, move the backups folder somewhere else first.")) } else { String::new() };
+        format!("{}{over}\n\n{}", tr("Nothing was changed, and Katsudō closes now. It will ask again the next time you open it."), fill("Everything is in {folder}", &[("folder", &data_dir.display())]))
     };
     problems::finish();
     win::alert(&end);
@@ -2386,7 +2464,10 @@ fn main() {
             if elevation::is_elevated() && std::env::var_os("KATSUDO_DATA_DIR").is_none() {
                 elevation::allow_forwarding();
             }
+            // Before the settings can be read, the language is that of Windows.
+            words::speak(None);
             let write = open_database(&db_path, &data_dir);
+            words::speak(chosen_language(&write));
             // Nothing is tracking yet, so no title is half way to being stored.
             let _ = db::prune_titles(&write);
             let _ = write.execute_batch("PRAGMA optimize;");
@@ -2438,14 +2519,15 @@ fn main() {
                 start_update_checks(st.0.read.clone(), st.0.write.clone(), st.0.data_dir.join("tmp"));
             }
 
-            let open = MenuItem::with_id(app, "open", "Open Katsudō", true, None::<&str>)?;
-            let pause = MenuItem::with_id(app, "pause", "Pause tracking for 1 hour", true, None::<&str>)?;
-            let resume = MenuItem::with_id(app, "resume", "Resume tracking", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", tr("Open Katsudō"), true, None::<&str>)?;
+            let pause = MenuItem::with_id(app, "pause", tr("Pause tracking for 1 hour"), true, None::<&str>)?;
+            let resume = MenuItem::with_id(app, "resume", tr("Resume tracking"), true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", tr("Quit"), true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &pause, &resume, &quit])?;
+            app.manage(TrayItems([open, pause, resume, quit]));
             TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().cloned().expect("window icon"))
-                .tooltip("Katsudō: tracking")
+                .tooltip(tr("Katsudō: tracking"))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| {
@@ -2503,6 +2585,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            words,
             get_day,
             get_range,
             get_days,

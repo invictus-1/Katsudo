@@ -5,6 +5,7 @@
 //! pointer heatmap (other monitors) or per-app key counts.
 
 use super::{fmt_count, stat, Ctx, ScanResult, Stat};
+use crate::words::{fill, key, tr};
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
@@ -39,11 +40,11 @@ fn in_list(ids: &[i64]) -> String {
 
 pub fn scan(src: &Connection, ours: &Connection, path: &str) -> Result<ScanResult> {
     if !super::has_table(src, "segment") || !super::has_table(src, "input_hour") {
-        return Err(anyhow!("That isn't a Katsudō database."));
+        return Err(anyhow!(tr("That isn't a Katsudō database.")));
     }
     let (id, name) = identity(src);
     if id == identity(ours).0 {
-        return Err(anyhow!("That's this PC's own database: export it on your other PC and import that file here."));
+        return Err(anyhow!(tr("That's this PC's own database: export it on your other PC and import that file here.")));
     }
     let own = own_sources(src)?;
     let ids = in_list(&own.iter().map(|s| s.0).collect::<Vec<_>>());
@@ -67,14 +68,12 @@ pub fn scan(src: &Connection, ours: &Connection, path: &str) -> Result<ScanResul
         last_day: last,
         days,
         stats: vec![
-            stat("PC", &name),
-            stat("Active time", format!("{} h", fmt_count(active / 3600))),
-            stat("Keys", fmt_count(keys)),
-            stat("Sources", own.iter().map(|s| s.2.clone()).collect::<Vec<_>>().join(", ")),
+            stat(key("PC"), &name),
+            stat(key("Active time"), format!("{} h", fmt_count(active / 3600))),
+            stat(key("Keys"), fmt_count(keys)),
+            stat(key("Sources"), own.iter().map(|s| s.2.clone()).collect::<Vec<_>>().join(", ")),
         ],
-        notes: vec![format!(
-            "{name}'s history comes in as its own PC: its keys, clicks and network add to this PC's, and time spent on both at once counts once."
-        )],
+        notes: vec![fill("{name}'s history comes in as its own PC: its keys, clicks and network add to this PC's, and time spent on both at once counts once.", &[("name", &name)])],
         overlap_days: 0,
         previous_import: before,
     })
@@ -111,7 +110,7 @@ pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Resul
     let (id, name) = identity(src);
     let replaced = join_account(tx, &format!("pc:{id}"), &name)?;
     if replaced > 0 {
-        stats.push(stat("WhatPulse account days it replaces", fmt_count(replaced)));
+        stats.push(stat(key("WhatPulse account days it replaces"), fmt_count(replaced)));
     }
     Ok(stats)
 }
@@ -155,7 +154,7 @@ fn another_pcs_private_labels_do_not_follow_an_import() -> Result<()> {
 fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<Vec<Stat>> {
     let (id, name) = identity(src);
     if id == identity(tx).0 {
-        return Err(anyhow!("That's this PC's own database."));
+        return Err(anyhow!(tr("That's this PC's own database.")));
     }
     let device = format!("pc:{id}");
     // Replace what came from this PC's own Katsudō before (a WhatPulse account's rows for the
@@ -179,18 +178,18 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
         sources.insert(sid, tx.last_insert_rowid());
     }
     if sources.is_empty() {
-        return Err(anyhow!("That database has no history of its own."));
+        return Err(anyhow!(tr("That database has no history of its own.")));
     }
     let ids = in_list(&sources.keys().copied().collect::<Vec<_>>());
 
     let (app_names, title_names) = names_for(src, &ids)?;
     // Apps and window titles, matched by key and text.
-    ctx.report("Matching apps", 0, 1)?;
+    ctx.report(tr("Matching apps"), 0, 1)?;
     let mut apps: HashMap<i64, i64> = HashMap::new();
     {
         let mut ins = tx.prepare("INSERT OR IGNORE INTO app (key, name, path) VALUES (?1, ?2, ?3)")?;
         let mut get = tx.prepare("SELECT id FROM app WHERE key = ?1")?;
-        copy(src, &app_names, ctx, "Matching apps", |r| {
+        copy(src, &app_names, ctx, tr("Matching apps"), |r| {
             let key: String = r.get(1)?;
             ins.execute(params![key, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?])?;
             apps.insert(r.get(0)?, get.query_row([&key], |x| x.get(0))?);
@@ -201,7 +200,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
     {
         let mut ins = tx.prepare("INSERT OR IGNORE INTO title (text) VALUES (?1)")?;
         let mut get = tx.prepare("SELECT id FROM title WHERE text = ?1")?;
-        copy(src, &title_names, ctx, "Matching windows", |r| {
+        copy(src, &title_names, ctx, tr("Matching windows"), |r| {
             let text: String = r.get(1)?;
             ins.execute([&text])?;
             titles.insert(r.get(0)?, get.query_row([&text], |x| x.get(0))?);
@@ -213,7 +212,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
     // The timeline.
     let segments = {
         let mut ins = tx.prepare("INSERT INTO segment (lane, start, end, ref, app_id, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
-        copy(src, &format!("SELECT lane, start, end, ref, app_id, source FROM segment WHERE source IN ({ids})"), ctx, "Timeline", |r| {
+        copy(src, &format!("SELECT lane, start, end, ref, app_id, source FROM segment WHERE source IN ({ids})"), ctx, tr("Timeline"), |r| {
             let lane: i64 = r.get(0)?;
             let rf: i64 = r.get(3)?;
             let rf = match lane {
@@ -230,7 +229,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
     let mut keys = 0i64;
     {
         let mut ins = tx.prepare("INSERT OR REPLACE INTO input_hour (day, hour, source, app_id, keys, clicks, scrolls, distance_m) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
-        copy(src, &format!("SELECT day, hour, source, app_id, keys, clicks, scrolls, distance_m FROM input_hour WHERE source IN ({ids})"), ctx, "Keys and clicks", |r| {
+        copy(src, &format!("SELECT day, hour, source, app_id, keys, clicks, scrolls, distance_m FROM input_hour WHERE source IN ({ids})"), ctx, tr("Keys and clicks"), |r| {
             let k: i64 = r.get(4)?;
             keys += k;
             let a: i64 = r.get(3)?;
@@ -239,7 +238,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
             Ok(())
         })?;
         let mut ins = tx.prepare("INSERT OR REPLACE INTO key_day (day, source, key, count) VALUES (?1, ?2, ?3, ?4)")?;
-        copy(src, &format!("SELECT day, source, key, count FROM key_day WHERE source IN ({ids})"), ctx, "Keys", |r| {
+        copy(src, &format!("SELECT day, source, key, count FROM key_day WHERE source IN ({ids})"), ctx, tr("Keys"), |r| {
             ins.execute(params![r.get::<_, String>(0)?, sources[&r.get::<_, i64>(1)?], r.get::<_, String>(2)?, r.get::<_, i64>(3)?])?;
             Ok(())
         })?;
@@ -247,7 +246,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
             let cols = if table == "net_hour" { "download, upload" } else { "ms" };
             let n = if table == "net_hour" { 2 } else { 1 };
             let mut ins = tx.prepare(&format!("INSERT OR REPLACE INTO {table} (day, hour, source, {cols}) VALUES (?1, ?2, ?3, ?4{})", if n == 2 { ", ?5" } else { "" }))?;
-            copy(src, &format!("SELECT day, hour, source, {cols} FROM {table} WHERE source IN ({ids})"), ctx, "Network and uptime", |r| {
+            copy(src, &format!("SELECT day, hour, source, {cols} FROM {table} WHERE source IN ({ids})"), ctx, tr("Network and uptime"), |r| {
                 let (day, hour, s): (String, i64, i64) = (r.get(0)?, r.get(1)?, sources[&r.get::<_, i64>(2)?]);
                 if n == 2 {
                     ins.execute(params![day, hour, s, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?])?;
@@ -259,7 +258,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
         }
         if super::has_table(src, "undated") {
             let mut ins = tx.prepare("INSERT OR REPLACE INTO undated (source, keys, clicks, scrolls, distance_m, download, upload, uptime_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
-            copy(src, &format!("SELECT source, keys, clicks, scrolls, distance_m, download, upload, uptime_ms FROM undated WHERE source IN ({ids})"), ctx, "Lifetime totals", |r| {
+            copy(src, &format!("SELECT source, keys, clicks, scrolls, distance_m, download, upload, uptime_ms FROM undated WHERE source IN ({ids})"), ctx, tr("Lifetime totals"), |r| {
                 ins.execute(params![sources[&r.get::<_, i64>(0)?], r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, f64>(4)?,
                     r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, i64>(7)?])?;
                 Ok(())
@@ -273,7 +272,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
         if let Some(native) = native {
             let mut ins = tx.prepare("INSERT INTO rhythm_session (app_id, start, end, keys, peak_kps, best_stream, streams, series, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
             let own_only = if src.prepare("SELECT 1 FROM pragma_table_info('rhythm_session') WHERE name = 'source'")?.exists([])? { " WHERE source = 1" } else { "" };
-            sessions = copy(src, &format!("SELECT app_id, start, end, keys, peak_kps, best_stream, streams, series FROM rhythm_session{own_only}"), ctx, "Rhythm sessions", |r| {
+            sessions = copy(src, &format!("SELECT app_id, start, end, keys, peak_kps, best_stream, streams, series FROM rhythm_session{own_only}"), ctx, tr("Rhythm sessions"), |r| {
                 ins.execute(params![app(r.get(0)?), r.get::<_, f64>(1)?, r.get::<_, f64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, i64>(5)?,
                     r.get::<_, i64>(6)?, r.get::<_, Vec<u8>>(7)?, native])?;
                 Ok(())
@@ -281,9 +280,9 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
         }
     }
     Ok(vec![
-        stat("PC", &name),
-        stat("Timeline segments", fmt_count(segments as i64)),
-        stat("Keys", fmt_count(keys)),
-        stat("Rhythm sessions", fmt_count(sessions as i64)),
+        stat(key("PC"), &name),
+        stat(key("Timeline segments"), fmt_count(segments as i64)),
+        stat(key("Keys"), fmt_count(keys)),
+        stat(key("Rhythm sessions"), fmt_count(sessions as i64)),
     ])
 }

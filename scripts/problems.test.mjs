@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { placeOf } from '../src/problems.ts';
+import './words.test.mjs';
 
 test('a page error gives its place and nothing else', () => {
   globalThis.location = { origin: 'http://tauri.localhost' };

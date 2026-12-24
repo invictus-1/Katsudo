@@ -12,6 +12,7 @@ use crate::db::{self, LANE_ACTIVITY, LANE_APP, LANE_DOC};
 use crate::queries::{self, Row};
 use crate::tags::{self, Matcher, UNTAGGED};
 use crate::tracker::Seg;
+use crate::words::tr;
 use anyhow::Result;
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -322,7 +323,7 @@ impl Names {
             if let Some((name, color)) = self.tags.get(&task) {
                 return (name.clone(), Some(color.clone()));
             }
-            return ("Tag".into(), None);
+            return (tr("Tag").into(), None);
         }
         (self.app(conn, -task), None)
     }

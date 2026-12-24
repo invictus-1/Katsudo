@@ -24,7 +24,7 @@ def windows(pid, name):
         return True
     u.EnumWindows(EACH(one), 0); return out
 def start():
-    p = subprocess.Popen([exe], env={**os.environ, 'KATSUDO_DATA_DIR': str(data), 'KATSUDO_DEMO': '1'})
+    p = subprocess.Popen([exe], env={**os.environ, 'KATSUDO_DATA_DIR': str(data), 'KATSUDO_DEMO': '1', 'KATSUDO_LANG': 'en'})
     h = until(40, lambda: next((h for h in windows(p.pid, 'Tauri Window') if u.IsWindowVisible(h)), None))
     if not h: p.kill(); sys.exit('FAIL no window came')
     return p, h

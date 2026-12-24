@@ -90,7 +90,7 @@
 
 [data-theme="beige"] .wr-card { background: var(--surface-100); border: 0; border-radius: 0; padding-top: 14cqw;
   box-shadow: inset 0.5cqw 0.5cqw 0 #fff, inset -0.5cqw -0.5cqw 0 #5e5a50; }
-[data-theme="beige"] .wr-card::before { content: "Katsud\014D \2014  Year in review"; position: absolute; left: 1.2cqw; right: 1.2cqw; top: 1.2cqw; height: 7cqw;
+[data-theme="beige"] .wr-card::before { content: attr(data-title); position: absolute; left: 1.2cqw; right: 1.2cqw; top: 1.2cqw; height: 7cqw;
   display: flex; align-items: center; padding-left: 2.5cqw; background: linear-gradient(90deg, #1c3d9e, #5f80d6); color: #fff; font: 700 3.4cqw/1 Tahoma, sans-serif; }
 [data-theme="beige"] .wr-year { background: none; color: #1c3d9e; }
 [data-theme="beige"] .wr-list li, [data-theme="beige"] .wr-versus div { border-radius: 0; }

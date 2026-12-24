@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Badge, Button, Icon, Input, Panel } from '../ds/katsudo';
-import { ROADMAP, STAGES, type RoadmapItem, type Stage } from '../roadmap';
+import { areaName, ROADMAP, STAGES, type RoadmapItem, type Stage } from '../roadmap';
+import { t } from '../words';
 
 interface Mine { id: string; title: string; created: number }
 interface Saved { starred: string[]; mine: Mine[] }
@@ -34,7 +35,7 @@ export function Roadmap() {
   };
   const removeIdea = (id: string) => save({ ...saved, mine: saved.mine.filter((m) => m.id !== id), starred: saved.starred.filter((s) => s !== id) });
 
-  const mineAsItems: RoadmapItem[] = saved.mine.map((m) => ({ id: m.id, title: m.title, blurb: 'Your idea.', stage: 'idea', area: 'Polish' }));
+  const mineAsItems: RoadmapItem[] = saved.mine.map((m) => ({ id: m.id, title: m.title, blurb: t('Your idea.'), stage: 'idea', area: 'Polish' }));
   const byStage = (stage: Stage) => {
     const items = [...(stage === 'idea' ? mineAsItems : []), ...ROADMAP.filter((i) => i.stage === stage)];
     // Starred first, then the order written.
@@ -46,9 +47,11 @@ export function Roadmap() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="display-lg">Roadmap</h1>
+          <h1 className="display-lg">{t('Roadmap')}</h1>
           <p className="text-body">
-            Where Katsudō is going. Star what you want next{starredCount ? ` (${starredCount} starred)` : ''}; add your own ideas. Saved on this machine only.
+            {starredCount
+              ? t('Where Katsudō is going. Star what you want next ({n} starred); add your own ideas. Saved on this machine only.', { n: starredCount })
+              : t('Where Katsudō is going. Star what you want next; add your own ideas. Saved on this machine only.')}
           </p>
         </div>
       </div>
@@ -58,8 +61,8 @@ export function Roadmap() {
             <p className="text-small faint roadmap-note">{stage.note}</p>
             {stage.id === 'idea' && (
               <form className="roadmap-add" onSubmit={(e) => { e.preventDefault(); addIdea(); }}>
-                <Input icon="flag" placeholder="Add your own idea" value={draft} onChange={(e) => setDraft(e.target.value)} />
-                <Button size="sm" variant="primary" type="submit" disabled={!draft.trim()}>Add</Button>
+                <Input icon="flag" placeholder={t('Add your own idea')} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <Button size="sm" variant="primary" type="submit" disabled={!draft.trim()}>{t('Add||an idea to the list')}</Button>
               </form>
             )}
             <ul className="roadmap-list">
@@ -72,16 +75,16 @@ export function Roadmap() {
                       <span className="text-strong">{item.title}</span>
                       {item.stage !== 'done' && (
                         <button type="button" className="roadmap-star" aria-pressed={starred}
-                          aria-label={starred ? `Unstar ${item.title}` : `Star ${item.title}`} onClick={() => toggleStar(item.id)}>
+                          aria-label={starred ? t('Unstar {title}', { title: item.title }) : t('Star {title}', { title: item.title })} onClick={() => toggleStar(item.id)}>
                           <Icon name="star" size={16} />
                         </button>
                       )}
                     </div>
                     <p className="text-small muted">{item.blurb}</p>
                     <div className="row">
-                      <Badge tone={mine ? 'amber' : 'neutral'}>{mine ? 'Yours' : item.area}</Badge>
+                      <Badge tone={mine ? 'amber' : 'neutral'}>{mine ? t('Yours') : areaName(item.area)}</Badge>
                       {item.version && <Badge tone={item.stage === 'done' ? 'success' : 'sky'}>{item.version}</Badge>}
-                      {mine && <Button size="sm" variant="ghost" onClick={() => removeIdea(item.id)}>Remove</Button>}
+                      {mine && <Button size="sm" variant="ghost" onClick={() => removeIdea(item.id)}>{t('Remove')}</Button>}
                     </div>
                   </li>
                 );

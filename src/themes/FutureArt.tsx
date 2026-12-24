@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { formatCount } from '../lib';
 import { Hanko, NAME } from '../kanji';
+import { percent, t } from '../words';
 
 /** Day of the year, 1 to 366: today's episode number. */
 export function episode(d = new Date()) {
@@ -56,7 +57,7 @@ export function StarshipArt({ keysToday, peak }: { keysToday: number; peak: numb
       <div className="ss-frame">
         <div className="ss-top"><span className="ss-pill tone-amber">STARDATE {stardate()}</span><span className="ss-pill tone-sky">DECK 04</span><span className="ss-bar" /></div>
         <div className="ss-elbow" />
-        <div className="ss-bottom"><span className="ss-pill tone-cyan">KEYS {formatCount(keysToday)}</span><span className="ss-pill tone-rose">PEAK {peak}</span><span className="ss-bar is-lime" /></div>
+        <div className="ss-bottom"><span className="ss-pill tone-cyan">{t('KEYS {n}', { n: formatCount(keysToday) })}</span><span className="ss-pill tone-rose">{t('PEAK {n}', { n: peak })}</span><span className="ss-bar is-lime" /></div>
       </div>
     </div>
   );
@@ -72,7 +73,7 @@ export function AnimeWelcome() {
       <div className="wl-an-card">
         <div className="wl-an-kanji">{NAME}</div>
         <div className="wl-an-title">Katsudō!</div>
-        <div className="wl-an-ep">Episode {episode()}</div>
+        <div className="wl-an-ep">{t('Episode {n}', { n: episode() })}</div>
       </div>
     </div>
   );
@@ -83,7 +84,7 @@ export function CyberWelcome() {
     <div className="wl-cy">
       <div className="wl-cy-sign">{NAME}</div>
       <div className="wl-cy-title">KATSUDO</div>
-      <div className="wl-cy-line">// link established · all local</div>
+      <div className="wl-cy-line">{t('// link established · all local')}</div>
       <div className="wl-cy-scan" />
     </div>
   );
@@ -92,7 +93,7 @@ export function CyberWelcome() {
 export function StarshipWelcome() {
   return (
     <div className="wl-ss">
-      <div className="wl-ss-bar is-top"><span>ACTIVITY LOG</span></div>
+      <div className="wl-ss-bar is-top"><span>{t('ACTIVITY LOG')}</span></div>
       <div className="wl-ss-main">
         <div className="wl-ss-kanji">{NAME}</div>
         <div className="wl-ss-title">KATSUDŌ</div>
@@ -139,7 +140,7 @@ export function SignalArt({ keysToday, kps }: { keysToday: number; kps: number }
             <div key={i} className="sg-line" style={{ animationDelay: `${i * 0.9}s` }}><span className="sg-prompt">&gt;</span><GlyphRow seed={l.seed} count={l.n} /></div>
           ))}
           <div className="sg-line is-plain" style={{ animationDelay: `${TERM_LINES.length * 0.9}s` }}>
-            <span className="sg-prompt">&gt;</span>decoded: {formatCount(keysToday)} keys today · {kps}/s
+            <span className="sg-prompt">&gt;</span>{t('decoded: {n} keys today · {kps}/s', { n: formatCount(keysToday), kps })}
           </div>
           <div className="sg-line is-cursor"><span className="sg-prompt">&gt;</span><span className="sg-cursor" /></div>
         </div>
@@ -163,10 +164,10 @@ export function VaporArt({ hourly }: { hourly: number[] }) {
       <div className="vp-card">
         <div className="vp-head">
           <div>
-            <div className="vp-card-label">Today, hour by hour</div>
-            {top > 0 && <div className="vp-pill">Busiest at {String(busiest).padStart(2, '0')}:00</div>}
+            <div className="vp-card-label">{t('Today, hour by hour')}</div>
+            {top > 0 && <div className="vp-pill">{t('Busiest at {hour}:00', { hour: String(busiest).padStart(2, '0') })}</div>}
           </div>
-          <div className="vp-ring" style={{ '--p': `${dayDone}%` } as CSSProperties} title={`${dayDone}% of the day has gone`}>{dayDone}%</div>
+          <div className="vp-ring" style={{ '--p': `${dayDone}%` } as CSSProperties} title={t('{percent} of the day has gone', { percent: percent(dayDone / 100) })}>{percent(dayDone / 100)}</div>
         </div>
         <div className="vp-bars">{hourly.map((v, i) => <i key={i} className={top > 0 && i === busiest ? 'is-top' : undefined} style={{ height: `${Math.max(4, (v / peak) * 100)}%` }} />)}</div>
       </div>
@@ -193,7 +194,7 @@ export function SignalWelcome() {
       <div className="wl-sg-static" />
       <div className="wl-sg-kanji">{NAME}</div>
       <div className="wl-sg-title">{shown}</div>
-      <div className="wl-sg-sub">signal locked · origin: this pc</div>
+      <div className="wl-sg-sub">{t('signal locked · origin: this pc')}</div>
     </div>
   );
 }

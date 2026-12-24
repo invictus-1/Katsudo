@@ -28,26 +28,28 @@ import { TagsView } from './views/Tags';
 import { FlowView } from './views/Flow';
 import { openReceipt, ReceiptDialog } from './views/Receipt';
 import { Hanko, PAGE_KANJI } from './kanji';
+import { key, t } from './words';
+import { reopened } from './reopen';
 
 type View = 'today' | 'timeline' | 'apps' | 'input' | 'rhythm' | 'network' | 'wrapped' | 'compare' | 'tags' | 'flow' | 'import' | 'backups' | 'roadmap' | 'settings';
 
 const NAV: { id: View; label: string; icon: IconName; kbd?: string }[] = [
-  { id: 'today', label: 'Today', icon: 'clock', kbd: '1' },
-  { id: 'timeline', label: 'Timeline', icon: 'timeline', kbd: '2' },
-  { id: 'apps', label: 'Applications', icon: 'apps', kbd: '3' },
-  { id: 'input', label: 'Input', icon: 'keyboard', kbd: '4' },
-  { id: 'rhythm', label: 'Rhythm', icon: 'rhythm', kbd: '5' },
-  { id: 'network', label: 'Network', icon: 'network' },
-  { id: 'wrapped', label: 'Year in review', icon: 'calendar' },
-  { id: 'compare', label: 'Compare', icon: 'timeline' },
-  { id: 'tags', label: 'Tags', icon: 'tag' },
-  { id: 'flow', label: 'Flow', icon: 'star' },
+  { id: 'today', label: t('Today'), icon: 'clock', kbd: '1' },
+  { id: 'timeline', label: t('Timeline'), icon: 'timeline', kbd: '2' },
+  { id: 'apps', label: t('Applications'), icon: 'apps', kbd: '3' },
+  { id: 'input', label: t('Input'), icon: 'keyboard', kbd: '4' },
+  { id: 'rhythm', label: t('Rhythm'), icon: 'rhythm', kbd: '5' },
+  { id: 'network', label: t('Network'), icon: 'network' },
+  { id: 'wrapped', label: t('Year in review'), icon: 'calendar' },
+  { id: 'compare', label: t('Compare'), icon: 'timeline' },
+  { id: 'tags', label: t('Tags'), icon: 'tag' },
+  { id: 'flow', label: t('Flow'), icon: 'star' },
 ];
 const NAV_DATA: { id: View; label: string; icon: IconName }[] = [
-  { id: 'import', label: 'Import', icon: 'import' },
-  { id: 'backups', label: 'Backups', icon: 'backup' },
-  { id: 'roadmap', label: 'Roadmap', icon: 'flag' },
-  { id: 'settings', label: 'Settings', icon: 'settings' },
+  { id: 'import', label: t('Import'), icon: 'import' },
+  { id: 'backups', label: t('Backups'), icon: 'backup' },
+  { id: 'roadmap', label: t('Roadmap'), icon: 'flag' },
+  { id: 'settings', label: t('Settings'), icon: 'settings' },
 ];
 
 export interface Appearance {
@@ -163,7 +165,7 @@ function Notices() {
         <div key={n.id} className="notice" role="alert">
           <Icon name="alert" />
           <span className="text-body notice-text">{n.text}</span>
-          <Button size="sm" variant="ghost" onClick={() => setNotes((all) => all.filter((x) => x.id !== n.id))}>Dismiss</Button>
+          <Button size="sm" variant="ghost" onClick={() => setNotes((all) => all.filter((x) => x.id !== n.id))}>{t('Dismiss')}</Button>
         </div>
       ))}
     </>
@@ -179,14 +181,14 @@ function LiveStatus({ tracking, items, right }: { tracking: boolean; items: Stat
   return (
     <StatusBar
       tracking={tracking}
-      items={[...(live && live.kps > 0 ? [{ icon: 'keyboard' as const, label: `${live.kps} keys/s` }] : []), ...items]}
+      items={[...(live && live.kps > 0 ? [{ icon: 'keyboard' as const, label: t('{n} keys/s', { n: live.kps }) }] : []), ...items]}
       right={right}
     />
   );
 }
 
 function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppearance: (a: Appearance) => void }) {
-  const [view, setViewState] = useState<View>('today');
+  const [view, setViewState] = useState<View>(() => (reopened() === 'settings' ? 'settings' : 'today'));
   const [timelineDay, setTimelineDay] = useState<string | null>(null);
   // Counts openings, so asking for the day already showing still goes back to it.
   const [timelineOpened, setTimelineOpened] = useState(0);
@@ -243,52 +245,52 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
   };
   const commands: Command[] = [
     ...[...NAV, ...NAV_DATA].map((n) => ({
-      id: `go-${n.id}`, label: n.label, icon: n.icon, hint: 'kbd' in n && n.kbd ? `Go to · ${n.kbd}` : 'Go to', run: () => setView(n.id),
+      id: `go-${n.id}`, label: n.label, icon: n.icon, hint: 'kbd' in n && n.kbd ? t('Go to · {key}', { key: String(n.kbd) }) : t('Go to'), run: () => setView(n.id),
     })),
-    { id: 'problems', icon: 'alert', label: 'Problems', hint: 'Go to · Settings', keywords: 'error crash log report help', run: openProblems },
+    { id: 'problems', icon: 'alert', label: t('Problems'), hint: t('Go to · Settings'), keywords: 'error crash log report help', run: openProblems },
     {
       id: 'pause', icon: s?.tracking === false ? 'play' : 'pause', run: togglePause, keywords: 'tracking stop resume',
-      label: s?.tracking === false ? 'Resume tracking' : 'Pause tracking for 1 hour',
+      label: s?.tracking === false ? t('Resume tracking') : t('Pause tracking for 1 hour'),
     },
-    { id: 'backup', icon: 'backup', label: 'Back up now', keywords: 'backup save snapshot', run: () => { api.backupNow().then(status.reload, (e) => reportError('The backup failed.', e)); } },
-    { id: 'receipt-today', icon: 'export', label: "Today's receipt", keywords: 'receipt print slip summary day', run: () => openReceipt(todayIso()) },
-    { id: 'receipt-week', icon: 'export', label: "This week's receipt", keywords: 'receipt print slip summary week weekly statement', run: () => openReceipt(todayIso(), true) },
-    { id: 'receipt-last-week', icon: 'export', label: "Last week's receipt", keywords: 'receipt print slip summary week weekly statement', run: () => openReceipt(shiftDay(todayIso(), -7), true) },
-    { id: 'receipt-yesterday', icon: 'export', label: "Yesterday's receipt", keywords: 'receipt print slip summary day', run: () => {
+    { id: 'backup', icon: 'backup', label: t('Back up now'), keywords: 'backup save snapshot', run: () => { api.backupNow().then(status.reload, (e) => reportError(t('The backup failed.'), e)); } },
+    { id: 'receipt-today', icon: 'export', label: t('Today\'s receipt'), keywords: 'receipt print slip summary day', run: () => openReceipt(todayIso()) },
+    { id: 'receipt-week', icon: 'export', label: t('This week\'s receipt'), keywords: 'receipt print slip summary week weekly statement', run: () => openReceipt(todayIso(), true) },
+    { id: 'receipt-last-week', icon: 'export', label: t('Last week\'s receipt'), keywords: 'receipt print slip summary week weekly statement', run: () => openReceipt(shiftDay(todayIso(), -7), true) },
+    { id: 'receipt-yesterday', icon: 'export', label: t('Yesterday\'s receipt'), keywords: 'receipt print slip summary day', run: () => {
       const d = new Date(); d.setDate(d.getDate() - 1);
       openReceipt(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
     } },
-    { id: 'day-yesterday', icon: 'calendar', label: 'Yesterday on the timeline', keywords: 'day', run: () => {
+    { id: 'day-yesterday', icon: 'calendar', label: t('Yesterday on the timeline'), keywords: 'day', run: () => {
       const d = new Date(); d.setDate(d.getDate() - 1);
       openDay(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
     } },
-    ...THEMES.map((t) => ({
-      id: `era-${t.id}`, icon: 'star' as const, label: `Era: ${t.name}`, hint: t.era, keywords: `theme look ${t.id} ${t.blurb}`, run: () => setEra(t.id),
+    ...THEMES.map((e) => ({
+      id: `era-${e.id}`, icon: 'star' as const, label: t('Era: {name}', { name: e.name }), hint: e.era, keywords: `theme look ${e.id} ${e.blurb}`, run: () => setEra(e.id),
     })),
-    { id: 'era-mixtape', icon: 'star', label: 'Era: Mixtape', hint: 'a different era each day', keywords: 'theme look random daily', run: () => setEra('mixtape') },
-    { id: 'era-shuffle', icon: 'star', label: 'Era: Shuffle', hint: 'a new era every time you open Katsudō', keywords: 'theme look random cycle shuffle', run: () => setEra('shuffle') },
-    { id: 'era-daynight', icon: 'star', label: 'Era: Day and night', hint: 'one era by day, another by night', keywords: 'theme look clock time schedule auto light dark sunrise sunset evening morning', run: () => setEra('daynight') },
+    { id: 'era-mixtape', icon: 'star', label: t('Era: {name}', { name: t('Mixtape') }), hint: t('a different era each day'), keywords: 'theme look random daily', run: () => setEra('mixtape') },
+    { id: 'era-shuffle', icon: 'star', label: t('Era: {name}', { name: t('Shuffle') }), hint: t('a new era every time you open Katsudō'), keywords: 'theme look random cycle shuffle', run: () => setEra('shuffle') },
+    { id: 'era-daynight', icon: 'star', label: t('Era: {name}', { name: t('Day and night') }), hint: t('one era by day, another by night'), keywords: 'theme look clock time schedule auto light dark sunrise sunset evening morning', run: () => setEra('daynight') },
     {
-      id: 'motion', icon: 'play', label: appearance.motion ? 'Turn animations off' : 'Turn animations on', keywords: 'motion reduce',
+      id: 'motion', icon: 'play', label: appearance.motion ? t('Turn animations off') : t('Turn animations on'), keywords: 'motion reduce',
       run: () => { onAppearance({ ...appearance, motion: !appearance.motion }); api.setSetting('motion', String(!appearance.motion)); },
     },
   ];
 
   const pausedText = s?.paused_until
     ? s.paused_until > 4e12
-      ? 'Paused until resumed'
-      : `Resumes ${new Date(s.paused_until * 1000).toTimeString().slice(0, 5)}`
+      ? t('Paused until resumed')
+      : t('Resumes {time}', { time: new Date(s.paused_until * 1000).toTimeString().slice(0, 5) })
     : null;
 
   return (
     <div className="shell">
-      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{t('Skip to content')}</a>
       <aside className="sidebar">
         <div className="brand"><Hanko /><span>Katsudō</span></div>
         <button className="nav-search" onClick={() => setPalette(true)}>
           <Icon name="search" />
-          <span>Search</span>
-          <kbd className="kt-kbd">Ctrl K</kbd>
+          <span>{t('Search')}</span>
+          <kbd className="kt-kbd">{t('Ctrl')} K</kbd>
         </button>
         <nav className="nav">
           {NAV.map((n) => (
@@ -301,7 +303,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
         </nav>
         <div className="sidebar-foot">
           <Button size="sm" icon={s?.tracking === false ? 'play' : 'pause'} onClick={togglePause}>
-            {s?.tracking === false ? 'Resume tracking' : 'Pause for 1 hour'}
+            {s?.tracking === false ? t('Resume tracking') : t('Pause for 1 hour')}
           </Button>
         </div>
       </aside>
@@ -337,12 +339,12 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
             {
               icon: 'backup',
               label: s?.last_backup
-                ? `Backed up ${dateTime(s.last_backup.created_at)} · ${s.last_backup.verified ? 'verified' : 'NOT verified'}`
-                : 'No backup yet',
+                ? t(s.last_backup.verified ? key('Backed up {when} · verified') : key('Backed up {when} · NOT verified'), { when: dateTime(s.last_backup.created_at) })
+                : t('No backup yet'),
             },
-            { icon: 'lock', label: 'Local only' },
+            { icon: 'lock', label: t('Local only') },
           ]}
-          right={pausedText ?? (s ? (s.update ? `v${s.version} · ${s.update} available (Settings)` : `v${s.version}`) : '')}
+          right={pausedText ?? (s ? (s.update ? t('v{version} · {latest} available (Settings)', { version: s.version, latest: s.update }) : `v${s.version}`) : '')}
         />
       </div>
     </div>

@@ -11,6 +11,7 @@ mod imp {
     use crate::problem_list::Problem;
     use crate::problems::Detail;
     use crate::trouble::{note, quietly};
+    use crate::words::tr;
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     use windows::core::{HSTRING, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HLOCAL, LPARAM, WPARAM};
@@ -185,10 +186,10 @@ mod imp {
         }
         match how.map(|s| s.code()) {
             Ok(Some(0)) => Ok(()),
-            Ok(Some(2)) => Err("Windows didn't give its OK, so nothing changed.".into()),
-            Ok(Some(3)) => Err("This only works in a Windows account that is an administrator itself, so nothing changed.".into()),
-            Ok(_) => Err(if on { "The counter couldn't be added, so it's off." } else { "The counter's sign-in task couldn't be removed." }.into()),
-            Err(_) => Err("Katsudō's setup isn't beside it any more. Install Katsudō again to change this.".into()),
+            Ok(Some(2)) => Err(tr("Windows didn't give its OK, so nothing changed.").into()),
+            Ok(Some(3)) => Err(tr("This only works in a Windows account that is an administrator itself, so nothing changed.").into()),
+            Ok(_) => Err(if on { tr("The counter couldn't be added, so it's off.") } else { tr("The counter's sign-in task couldn't be removed.") }.into()),
+            Err(_) => Err(tr("Katsudō's setup isn't beside it any more. Install Katsudō again to change this.").into()),
         }
     }
 

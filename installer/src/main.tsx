@@ -1,5 +1,4 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
+import { invoke } from '@tauri-apps/api/core';
 import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/600.css';
@@ -12,10 +11,11 @@ import '../../src/ds/tokens.css';
 import '../../src/ds/katsudo.css';
 import '../../src/themes/themes.css';
 import './setup.css';
-import { Setup } from './Setup';
+import { useWordFonts } from '../../src/wordfonts';
+import { lang, loadWords } from '../../src/words';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <Setup />
-  </React.StrictMode>,
-);
+// The words first: the pages hold texts from the start.
+loadWords(() => invoke<string>('words')).then(() => {
+  useWordFonts(lang);
+  return import('./start');
+});

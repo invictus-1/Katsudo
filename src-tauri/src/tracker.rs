@@ -7,6 +7,7 @@
 
 use crate::db::{self, LANE_ACTIVITY, LANE_APP, LANE_DOC, NATIVE_SOURCE};
 use crate::{hooks, keys, win};
+use crate::words::tr;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -167,7 +168,7 @@ fn browser(key: &str) -> bool {
 pub fn never_list(value: &str) -> anyhow::Result<HashSet<String>> {
     let list: HashSet<String> = serde_json::from_str(value)?;
     if !list.iter().all(|k| browser(k)) {
-        anyhow::bail!("Only browsers Katsudō knows can be left out.");
+        anyhow::bail!(tr("Only browsers Katsudō knows can be left out."));
     }
     Ok(list)
 }
@@ -237,6 +238,32 @@ fn always_private_browsers_by_where_they_live() {
     let tor = win::Foreground { exe_path: r"C:\Tor Browser\Browser\firefox.exe".into(), title: "Search — Tor Browser".into(), window: (0, 0) };
     assert!(skip_window(true, Some(&tor)));
     assert!(!skip_window(false, Some(&tor)));
+}
+
+/// What is recorded and what is skipped is the same whatever language Katsudō itself speaks.
+#[test]
+fn the_language_changes_nothing_about_what_is_recorded() {
+    use crate::words::Lang;
+    let windows = [
+        (r"C:\Made up\firefox.exe", "Sample — Private Browsing", true),
+        (r"C:\Made up\firefox.exe", "Beispiel — Privater Modus", true),
+        (r"C:\Made up\chrome.exe", "Ejemplo - Google Chrome (Incógnito)", true),
+        (r"C:\Made up\firefox.exe", "Пример — Приватное окно", true),
+        (r"C:\Made up\msedge.exe", "示例 - 隐私浏览", true),
+        (r"C:\Made up\chrome.exe", "例 - Google Chrome (シークレット)", true),
+        (r"C:\Made up\chrome.exe", "예 - Google Chrome (시크릿)", true),
+        (r"C:\Tor Browser\Browser\firefox.exe", "Search — Tor Browser", true),
+        (r"C:\Made up\firefox.exe", "Garden — Firefox", false),
+        (r"C:\Made up\editor.exe", "Notes about private browsing", false),
+    ];
+    for l in Lang::ALL {
+        crate::words::set(l);
+        for (exe, title, private) in windows {
+            let fg = win::Foreground { exe_path: exe.into(), title: title.into(), window: (0, 0) };
+            assert_eq!(skip_window(true, Some(&fg)), private, "{l:?}: {title}");
+            assert!(!skip_window(false, Some(&fg)) && never(&HashSet::from(["firefox.exe".into()]), Some(&fg)) == exe.ends_with("firefox.exe"));
+        }
+    }
 }
 
 fn skip_window(enabled: bool, fg: Option<&win::Foreground>) -> bool {

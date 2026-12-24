@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type Update } from '../api';
 import { Button, Icon, Panel, Switch } from '../ds/katsudo';
 import { bytesText, todayIso } from '../lib';
+import { t } from '../words';
 
 const releaseUrl = (version: string) => `https://github.com/invictus-1/Katsudo/releases/tag/v${version}`;
 
@@ -55,37 +56,37 @@ export function UpdatesPanel({ version, found, auto }: { version: string; found:
     }
   };
   return (
-    <Panel title="Updates">
+    <Panel title={t('Updates')}>
       <div className="settings-list">
         <div className="setting-row">
           <div>
             <div className="text-body">Katsudō {version}</div>
             <div className="text-small faint" role="status">
-              {state === 'checking' ? 'Asking GitHub…'
-                : state === 'installing' ? 'Downloading and checking the signature…'
-                : state === 'started' ? 'The installer is open. It closes Katsudō, upgrades it and keeps all your data.'
-                : latest ? `Katsudō ${latest} is out${update?.size ? ` (${bytesText(update.size)})` : ''}.`
-                : update ? 'You have the newest version.'
-                : daily ? 'Katsudō asks GitHub once a day.'
-                : 'Katsudō never checks unless you ask.'}
+              {state === 'checking' ? t('Asking GitHub…')
+                : state === 'installing' ? t('Downloading and checking the signature…')
+                : state === 'started' ? t('The installer is open. It closes Katsudō, upgrades it and keeps all your data.')
+                : latest ? update?.size ? t('Katsudō {version} is out ({size}).', { version: latest, size: bytesText(update.size) }) : t('Katsudō {version} is out.', { version: latest })
+                : update ? t('You have the newest version.')
+                : daily ? t('Katsudō asks GitHub once a day.')
+                : t('Katsudō never checks unless you ask.')}
             </div>
           </div>
           <div className="row">
             {latest && state !== 'started' && (
-              <Button variant="primary" onClick={install} disabled={state !== 'idle'}>Download and install</Button>
+              <Button variant="primary" onClick={install} disabled={state !== 'idle'}>{t('Download and install')}</Button>
             )}
-            {latest && <Button variant="ghost" onClick={() => api.openLink(update?.url ?? releaseUrl(latest))}>What's new</Button>}
-            {!latest && <Button onClick={check} disabled={state !== 'idle'}>Check for updates</Button>}
+            {latest && <Button variant="ghost" onClick={() => api.openLink(update?.url ?? releaseUrl(latest))}>{t('What\'s new')}</Button>}
+            {!latest && <Button onClick={check} disabled={state !== 'idle'}>{t('Check for updates')}</Button>}
           </div>
         </div>
-        <Switch defaultChecked={auto} label="Check once a day"
-          hint="Asks GitHub which version is newest, once a day, and tells you when you open Katsudō. Only the question is sent: nothing about you or your data, and nothing installs unless you say so. Off: Katsudō never checks unless you ask."
+        <Switch defaultChecked={auto} label={t('Check once a day')}
+          hint={t('Asks GitHub which version is newest, once a day, and tells you when you open Katsudō. Only the question is sent: nothing about you or your data, and nothing installs unless you say so. Off: Katsudō never checks unless you ask.')}
           onChange={(v) => {
             setDaily(v);
             api.setSetting('update_auto', String(v));
           }} />
         <p className="text-small faint">
-          Installers are signed: Katsudō checks each download against its own key and refuses anything that doesn't match.
+          {t('Installers are signed: Katsudō checks each download against its own key and refuses anything that doesn\'t match.')}
         </p>
         {error && <p className="error" role="alert">{error}</p>}
       </div>
@@ -120,19 +121,19 @@ export function UpdateNotice({ version, latest }: { version: string; latest: str
     <div className="update-note" role="status">
       <div className="update-note-head">
         <Icon name="import" />
-        <span className="text-strong">Katsudō {latest} is out</span>
+        <span className="text-strong">{t('Katsudō {version} is out', { version: latest })}</span>
       </div>
       <p className={error ? 'text-small error' : 'text-small muted'}>
         {error ? error
-          : state === 'installing' ? 'Downloading and checking the signature…'
-          : state === 'started' ? 'The installer is open. It closes Katsudō, upgrades it and keeps all your data.'
-          : `You have ${version}. Installing keeps all your data.`}
+          : state === 'installing' ? t('Downloading and checking the signature…')
+          : state === 'started' ? t('The installer is open. It closes Katsudō, upgrades it and keeps all your data.')
+          : t('You have {version}. Installing keeps all your data.', { version })}
       </p>
       {state !== 'started' && (
         <div className="row">
-          <Button size="sm" variant="primary" onClick={install} disabled={state !== 'idle'}>Install</Button>
-          <Button size="sm" variant="ghost" onClick={() => { api.openLink(releaseUrl(latest)).catch((e) => setError(String(e))); }}>What's new</Button>
-          <Button size="sm" variant="ghost" disabled={state !== 'idle'} onClick={() => { setError(''); later(); }}>Later</Button>
+          <Button size="sm" variant="primary" onClick={install} disabled={state !== 'idle'}>{t('Install')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { api.openLink(releaseUrl(latest)).catch((e) => setError(String(e))); }}>{t('What\'s new')}</Button>
+          <Button size="sm" variant="ghost" disabled={state !== 'idle'} onClick={() => { setError(''); later(); }}>{t('Later')}</Button>
         </div>
       )}
     </div>

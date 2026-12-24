@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { t } from './words';
 
 export interface Totals {
   active_secs: number;
@@ -215,6 +216,8 @@ export interface Settings {
   /** Check for a new version once a day (on unless turned off). */
   update_auto: boolean;
   nightly_backup: boolean;
+  /** Katsudō's language: a tag, or "" for the one of Windows. */
+  language: string;
   theme: string;
   ui_scale: number;
   welcome: boolean;
@@ -327,23 +330,23 @@ export const api = {
   setTitleBar: (color: string) => invoke<void>('set_title_bar', { color }),
   rhythmSeries: (id: number) => invoke<number[]>('get_rhythm_series', { id }),
   rhythmLive: () => invoke<RhythmLive | null>('get_rhythm_live'),
-  setRhythmGame: (key: string, game: boolean) => saving('That change wasn’t saved.', invoke<void>('set_rhythm_game', { key, game })),
+  setRhythmGame: (key: string, game: boolean) => saving(t('That change wasn’t saved.'), invoke<void>('set_rhythm_game', { key, game })),
   status: () => invoke<Status>('get_status'),
   takeSettingsRequest: () => invoke<boolean>('take_settings_request'),
   live: () => invoke<Live>('get_live'),
-  setPaused: (minutes: number | null) => saving('Tracking couldn’t be paused or resumed.', invoke<void>('set_paused', { minutes })),
+  setPaused: (minutes: number | null) => saving(t('Tracking couldn’t be paused or resumed.'), invoke<void>('set_paused', { minutes })),
   settings: () => invoke<Settings>('get_settings'),
   /** `quiet`: the caller shows a failure itself. */
   setSetting: (key: keyof Settings, value: string, quiet = false) =>
-    quiet ? invoke<void>('set_setting', { key, value }) : saving('That setting wasn’t saved.', invoke<void>('set_setting', { key, value })),
+    quiet ? invoke<void>('set_setting', { key, value }) : saving(t('That setting wasn’t saved.'), invoke<void>('set_setting', { key, value })),
   autostart: () => invoke<boolean>('get_autostart'),
-  setAutostart: (enabled: boolean) => saving('Windows didn’t take that change.', invoke<void>('set_autostart', { enabled })),
+  setAutostart: (enabled: boolean) => saving(t('Windows didn’t take that change.'), invoke<void>('set_autostart', { enabled })),
   admin: () => invoke<{ wanted: boolean; working: boolean }>('get_admin'),
   setAdmin: (enabled: boolean) => invoke<void>('set_admin', { enabled }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
-  nudgePreview: () => saving('The nudge couldn’t be shown.', invoke<void>('nudge_preview')),
+  nudgePreview: () => saving(t('The nudge couldn’t be shown.'), invoke<void>('nudge_preview')),
   goals: (day: string) => invoke<GoalsView>('get_goals', { day }),
-  goalPreview: () => saving('The note couldn’t be shown.', invoke<void>('goal_preview')),
+  goalPreview: () => saving(t('The note couldn’t be shown.'), invoke<void>('goal_preview')),
   detect: () => invoke<[string, string][]>('import_detect'),
   scan: (kind: string, path: string) => invoke<ScanResult>('import_scan', { kind, path }),
   runImport: (kind: string, path: string) => invoke<Stat[]>('import_run', { kind, path }),

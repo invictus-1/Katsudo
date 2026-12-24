@@ -166,6 +166,10 @@ export interface StatusBarProps {
 export declare function StatusBar(props: StatusBarProps): React.ReactElement;
 
 /** "4h 05m", "38m", "45s". */
+/** How the app says things: its translations, numbers and lengths of time. Without it: English. */
+export declare function speak(words: {
+  t(key: string, values?: Record<string, string | number>): string; num(n: number): string; duration(seconds: number): string; weekdays(): string[];
+}): void;
 export declare function formatDuration(seconds: number): string;
 /** 9.5 → "09:30". */
 export declare function formatClock(hours: number): string;
@@ -180,7 +184,7 @@ declare global {
       StatTile: typeof StatTile; Sparkline: typeof Sparkline; Timeline: typeof Timeline; CalendarHeatmap: typeof CalendarHeatmap;
       KeyboardHeatmap: typeof KeyboardHeatmap; UsageList: typeof UsageList; ImportSource: typeof ImportSource;
       NavItem: typeof NavItem; StatusBar: typeof StatusBar;
-      formatDuration: typeof formatDuration; formatClock: typeof formatClock; formatCount: typeof formatCount;
+      speak: typeof speak; formatDuration: typeof formatDuration; formatClock: typeof formatClock; formatCount: typeof formatCount;
     };
   }
 }

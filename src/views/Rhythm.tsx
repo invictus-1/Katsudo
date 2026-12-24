@@ -4,13 +4,16 @@ import { Badge, Panel, StatTile, Switch } from '../ds/katsudo';
 import { dateTime, formatCount, shortCount, useData } from '../lib';
 import { useLive } from '../live';
 import { OverlayPanel } from './OverlayPanel';
+import { date, num, t, tn } from '../words';
 
 const clock = (secs: number) => {
   const s = Math.max(0, Math.round(secs));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
 };
-const hours = (secs: number) => (secs >= 3600 ? `${(secs / 3600).toFixed(1)} h` : `${Math.round(secs / 60)} min`);
+const hours = (secs: number) => (secs >= 3600 ? t('{h} h', { h: num(secs / 3600, 1) }) : t('{m} min', { m: Math.round(secs / 60) }));
+
+const secs = (n: number) => t('{s} s', { s: n });
 
 /**
  * Keys per second over a session as bars, at most `cols` wide: long sessions keep each
@@ -26,16 +29,16 @@ function SessionChart({ series, threshold, cols = 600, live = false }: { series:
   return (
     <div className="rh-chart">
       <svg viewBox={`0 0 ${n} 100`} preserveAspectRatio="none" role="img"
-        aria-label={`Keys per second over ${clock(series.length)}, highest ${Math.max(0, ...series)}`}>
+        aria-label={t('Keys per second over {time}, highest {n}', { time: clock(series.length), n: Math.max(0, ...series) })}>
         <line className="rh-threshold" x1="0" x2={n} y1={y(threshold)} y2={y(threshold)} />
         {bars.map((v, i) => (
           <rect key={i} className={v >= threshold ? 'rh-bar is-stream' : 'rh-bar'} x={i + 0.12} width={0.76} y={y(v)} height={100 - y(v)} />
         ))}
       </svg>
       <div className="rh-axis data-sm">
-        <span>{live ? '2 min ago' : '0:00'}</span>
-        <span>{threshold}+ keys/s is a stream · top {Math.round(top)}</span>
-        <span>{live ? 'now' : clock(series.length)}</span>
+        <span>{live ? t('2 min ago') : '0:00'}</span>
+        <span>{t('{n}+ keys/s is a stream · top {top}', { n: threshold, top: Math.round(top) })}</span>
+        <span>{live ? t('now') : clock(series.length)}</span>
       </div>
     </div>
   );
@@ -45,26 +48,25 @@ function NowPlaying({ live, threshold }: { live: RhythmLive | null; threshold: n
   const { live: meter } = useLive();
   if (!live) {
     return (
-      <Panel title="Now playing">
+      <Panel title={t('Now playing')}>
         <p className="muted rh-idle">
-          Start a rhythm game and this lights up: keys per second for the whole session, your peak and every stream of {threshold}+ keys a second.
-          Recognised games are picked up by themselves; mark any other game below.
+          {t('Start a rhythm game and this lights up: keys per second for the whole session, your peak and every stream of {n}+ keys a second. Recognised games are picked up by themselves; mark any other game below.', { n: threshold })}
         </p>
       </Panel>
     );
   }
   const elapsed = Date.now() / 1000 - live.started;
   return (
-    <Panel title={`Now playing · ${live.app}`} action={live.stream >= 3 ? <Badge tone="rose">Streaming · {live.stream} s</Badge> : undefined}>
+    <Panel title={`${t('Now playing')} · ${live.app}`} action={live.stream >= 3 ? <Badge tone="rose">{t('Streaming')} · {secs(live.stream)}</Badge> : undefined}>
       <div className="rh-now">
         <div>
           <div className={live.stream >= 3 ? 'live-value rh-hot' : 'live-value'}>{meter?.kps ?? 0}</div>
-          <div className="data-sm muted">keys / s · peak {live.peak_kps} this session</div>
+          <div className="data-sm muted">{t('keys / s · peak {n} this session', { n: live.peak_kps })}</div>
         </div>
         <dl className="rh-facts">
-          <div><dt className="kt-label">Session</dt><dd className="data-lg">{clock(elapsed)}</dd></div>
-          <div><dt className="kt-label">Keys</dt><dd className="data-lg">{formatCount(live.keys)}</dd></div>
-          <div><dt className="kt-label">Best stream</dt><dd className="data-lg">{live.best_stream} s</dd></div>
+          <div><dt className="kt-label">{t('Session')}</dt><dd className="data-lg">{clock(elapsed)}</dd></div>
+          <div><dt className="kt-label">{t('Keys')}</dt><dd className="data-lg">{formatCount(live.keys)}</dd></div>
+          <div><dt className="kt-label">{t('Best stream')}</dt><dd className="data-lg">{secs(live.best_stream)}</dd></div>
         </dl>
       </div>
       <SessionChart series={live.recent} threshold={threshold} live />
@@ -78,12 +80,12 @@ function Bests({ bests }: { bests: RhythmBest[] }) {
     <div className="rh-bests">
       {bests.map((b) => (
         <Panel key={b.app_id} title={b.app}
-          action={<span className="data-sm muted">{formatCount(b.sessions)} {b.sessions === 1 ? 'session' : 'sessions'} · {hours(b.seconds)}</span>}>
+          action={<span className="data-sm muted">{tn('{n} sessions', b.sessions)} · {hours(b.seconds)}</span>}>
           <div className="tiles rh-tiles">
-            <StatTile label="Peak keys / s" icon="keyboard" tone="cyan" value={String(b.peak_kps)} unit={new Date(b.peak_at * 1000).toLocaleDateString()} />
-            <StatTile label={`Longest stream`} icon="clock" tone="rose" value={String(b.best_stream)} unit="s" />
-            <StatTile label="Most keys, one session" icon="keyboard" tone="amber" value={shortCount(b.most_keys)} />
-            <StatTile label="All keys" icon="keyboard" tone="sky" value={shortCount(b.keys)} />
+            <StatTile label={t('Peak keys / s')} icon="keyboard" tone="cyan" value={String(b.peak_kps)} unit={date(new Date(b.peak_at * 1000), {})} />
+            <StatTile label={t('Longest stream')} icon="clock" tone="rose" value={String(b.best_stream)} unit={t('s||seconds')} />
+            <StatTile label={t('Most keys, one session')} icon="keyboard" tone="amber" value={shortCount(b.most_keys)} />
+            <StatTile label={t('All keys')} icon="keyboard" tone="sky" value={shortCount(b.keys)} />
           </div>
         </Panel>
       ))}
@@ -96,29 +98,29 @@ function Sessions({ sessions, threshold }: { sessions: RhythmSession[]; threshol
   const series = useData(() => (open == null ? Promise.resolve(null) : api.rhythmSeries(open).then((v) => ({ id: open, v }))), [open]);
   if (!sessions.length) return null;
   return (
-    <Panel title="Sessions" flush>
+    <Panel title={t('Sessions')} flush>
       <table className="table rh-sessions">
         <thead>
           <tr>
-            <th className="kt-label">Played</th><th className="kt-label">Game</th><th className="kt-label">Length</th>
-            <th className="kt-label">Keys</th><th className="kt-label">Average</th><th className="kt-label">Peak</th><th className="kt-label">Longest stream</th>
+            <th className="kt-label">{t('Played')}</th><th className="kt-label">{t('Game')}</th><th className="kt-label">{t('Length')}</th>
+            <th className="kt-label">{t('Keys')}</th><th className="kt-label">{t('Average')}</th><th className="kt-label">{t('Peak')}</th><th className="kt-label">{t('Longest stream')}</th>
           </tr>
         </thead>
         <tbody>
           {sessions.map((s) => {
-            const secs = s.end - s.start;
+            const length = s.end - s.start;
             return [
               <tr key={s.id} className={open === s.id ? 'is-open' : undefined} onClick={() => setOpen(open === s.id ? null : s.id)}>
                 <td className="data-md">
-                  <button type="button" className="rh-row-btn" aria-expanded={open === s.id} aria-label={`${dateTime(s.start)}: show this session second by second`}
+                  <button type="button" className="rh-row-btn" aria-expanded={open === s.id} aria-label={t('{when}: show this session second by second', { when: dateTime(s.start) })}
                     onClick={(e) => { e.stopPropagation(); setOpen(open === s.id ? null : s.id); }}>{dateTime(s.start)}</button>
                 </td>
                 <td className="text-strong">{s.app}</td>
-                <td className="data-md">{clock(secs)}</td>
+                <td className="data-md">{clock(length)}</td>
                 <td className="data-md">{formatCount(s.keys)}</td>
-                <td className="data-md">{(s.keys / Math.max(1, secs)).toFixed(1)}/s</td>
-                <td className="data-md">{s.peak_kps}/s</td>
-                <td className="data-md">{s.best_stream ? `${s.best_stream} s` : '–'}{s.streams > 1 ? ` · ${s.streams} streams` : ''}</td>
+                <td className="data-md">{t('{n}/s||a second', { n: num(s.keys / Math.max(1, length), 1) })}</td>
+                <td className="data-md">{t('{n}/s||a second', { n: s.peak_kps })}</td>
+                <td className="data-md">{s.best_stream ? secs(s.best_stream) : '–'}{s.streams > 1 ? ` · ${tn('{n} streams', s.streams)}` : ''}</td>
               </tr>,
               open === s.id && (
                 <tr key={`${s.id}-chart`} className="rh-detail">
@@ -135,15 +137,14 @@ function Sessions({ sessions, threshold }: { sessions: RhythmSession[]; threshol
 
 function Games({ data, onChange }: { data: RhythmOverview; onChange: () => void }) {
   return (
-    <Panel title="Rhythm games">
+    <Panel title={t('Rhythm games')}>
       <p className="text-small faint rh-games-note">
-        Sessions are kept while a game marked here is in front. Recognised ones (osu!, Quaver, Etterna, StepMania, beatoraja and more) are on by
-        themselves. These are the apps you typed in most this year.
+        {t('Sessions are kept while a game marked here is in front. Recognised ones (osu!, Quaver, Etterna, StepMania, beatoraja and more) are on by themselves. These are the apps you typed in most this year.')}
       </p>
       <div className="rh-games">
         {data.apps.map((a) => (
           <Switch key={a.key} checked={a.game} label={a.name}
-            hint={`${a.known ? 'Recognised · ' : ''}${shortCount(a.keys)} keys this year`}
+            hint={`${a.known ? `${t('Recognised')} · ` : ''}${t('{n} keys this year', { n: shortCount(a.keys) })}`}
             onChange={async (on) => { await api.setRhythmGame(a.key, on); onChange(); }} />
         ))}
       </div>
@@ -171,8 +172,8 @@ export function Rhythm() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="display-lg">Rhythm</h1>
-          <p className="text-body">Every session in a rhythm game, second by second. Peaks, streams and personal bests per game.</p>
+          <h1 className="display-lg">{t('Rhythm')}</h1>
+          <p className="text-body">{t('Every session in a rhythm game, second by second. Peaks, streams and personal bests per game.')}</p>
         </div>
       </div>
       {overview.error && <p className="error">{overview.error}</p>}
@@ -180,7 +181,7 @@ export function Rhythm() {
       {data && <Bests bests={data.bests} />}
       {data && <Sessions sessions={data.sessions} threshold={threshold} />}
       {data && !data.sessions.length && !live && (
-        <p className="text-small faint">No sessions yet. Short visits (under 20 seconds or 50 keys) aren't kept.</p>
+        <p className="text-small faint">{t('No sessions yet. Short visits (under 20 seconds or 50 keys) aren\'t kept.')}</p>
       )}
       <OverlayPanel />
       {data && <Games data={data} onChange={overview.reload} />}

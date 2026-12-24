@@ -7,6 +7,7 @@
 
 use crate::db::{self, LANE_APP, LANE_DOC};
 use crate::queries::{self, Row};
+use crate::words::{fill, tr};
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -82,7 +83,7 @@ pub fn save(conn: &Connection, tags: &[Tag], rules: &[Rule]) -> Result<()> {
     for (i, t) in tags.iter().enumerate() {
         let name = t.name.trim();
         if name.is_empty() {
-            return Err(anyhow!("Every tag needs a name."));
+            return Err(anyhow!(tr("Every tag needs a name.")));
         }
         let exists = t.id > 0 && tx.query_row("SELECT 1 FROM tag WHERE id = ?1", [t.id], |_| Ok(())).optional()?.is_some();
         if exists {
@@ -90,7 +91,7 @@ pub fn save(conn: &Connection, tags: &[Tag], rules: &[Rule]) -> Result<()> {
             ids.push(t.id);
         } else {
             tx.execute("INSERT INTO tag (name, color, ord) VALUES (?1, ?2, ?3)", params![name, t.color, i as i64])
-                .map_err(|_| anyhow!("There's already a tag called \"{name}\"."))?;
+                .map_err(|_| anyhow!(fill("There's already a tag called \"{name}\".", &[("name", &name)])))?;
             ids.push(tx.last_insert_rowid());
         }
     }
@@ -102,7 +103,7 @@ pub fn save(conn: &Connection, tags: &[Tag], rules: &[Rule]) -> Result<()> {
         let tag_id = if r.tag_id < 0 { ids.get((-r.tag_id - 1) as usize).copied() } else { ids.iter().copied().find(|id| *id == r.tag_id) };
         let Some(tag_id) = tag_id else { continue };
         if !matches!(r.field.as_str(), "app" | "title") || !matches!(r.op.as_str(), "is" | "contains") {
-            return Err(anyhow!("Unknown rule."));
+            return Err(anyhow!(tr("Unknown rule.")));
         }
         tx.execute(
             "INSERT INTO tag_rule (ord, field, op, value, tag_id) VALUES (?1, ?2, ?3, ?4, ?5)",

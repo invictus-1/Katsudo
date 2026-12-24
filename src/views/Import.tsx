@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { api, type ImportOutcome, type ImportProgress, type ScanResult, type SourceInfo, type Stat } from '../api';
 import { Button, ImportSource, Panel } from '../ds/katsudo';
-import { dateTime, formatCount, shortDay, useData } from '../lib';
+import { dateTime,  shortDay, useData } from '../lib';
 import { WhatPulseAccount } from './WhatPulseAccount';
 import { OtherPcs } from './OtherPcs';
+import { sentenceGap, t, tn } from '../words';
+import { progressText, shownStat, statLine } from '../saved';
 
 type Phase = 'idle' | 'scanning' | 'ready' | 'importing' | 'done' | 'error';
 interface CardState {
@@ -17,9 +19,9 @@ interface CardState {
 }
 
 const SOURCES = [
-  { kind: 'manictime', file: 'ManicTimeReports.db', filter: { name: 'ManicTime database', extensions: ['db'] } },
-  { kind: 'whatpulse', file: 'whatpulse.db', filter: { name: 'WhatPulse database', extensions: ['db'] } },
-  { kind: 'katsudo', file: 'a Katsudō export', filter: { name: 'Katsudō database', extensions: ['db'] } },
+  { kind: 'manictime', file: 'ManicTimeReports.db', filter: { name: t('ManicTime database'), extensions: ['db'] } },
+  { kind: 'whatpulse', file: 'whatpulse.db', filter: { name: t('WhatPulse database'), extensions: ['db'] } },
+  { kind: 'katsudo', file: t('a Katsudō export'), filter: { name: t('Katsudō database'), extensions: ['db'] } },
 ];
 
 export function Import({ onImported, sources }: { onImported: () => void; sources: SourceInfo[] }) {
@@ -39,9 +41,9 @@ export function Import({ onImported, sources }: { onImported: () => void; source
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="display-lg">Import your history</h1>
+          <h1 className="display-lg">{t('Import your history')}</h1>
           <p className="text-body">
-            Read from ManicTime, WhatPulse or Katsudō on your other PCs. The source files are never changed, and Katsudō is backed up before anything is written.
+            {t('Read from ManicTime, WhatPulse or Katsudō on your other PCs. The source files are never changed, and Katsudō is backed up before anything is written.')}
           </p>
         </div>
       </div>
@@ -58,17 +60,17 @@ export function Import({ onImported, sources }: { onImported: () => void; source
       <WhatPulseAccount progress={progress?.kind === 'whatpulse-account' ? progress : null}
         finished={finished?.kind === 'whatpulse-account' ? finished : null} onImported={onImported} />
       {imported.length > 0 && (
-        <Panel title="Imported" flush>
+        <Panel title={t('Imported||what has been imported')} flush>
           <table className="table">
             <thead>
-              <tr><th className="kt-label">Source</th><th className="kt-label">Imported</th><th className="kt-label">What landed</th></tr>
+              <tr><th className="kt-label">{t('Source')}</th><th className="kt-label">{t('Imported||when, over a column')}</th><th className="kt-label">{t('What landed')}</th></tr>
             </thead>
             <tbody>
               {imported.map((s) => (
                 <tr key={s.id}>
                   <td><div className="text-strong">{s.label}</div><div className="path">{s.path}</div></td>
                   <td className="data-md">{dateTime(s.created_at)}</td>
-                  <td className="data-md">{(s.summary ?? []).map((x) => `${x.value} ${x.label.toLowerCase()}`).join(' · ')}</td>
+                  <td className="data-md">{(s.summary ?? []).map(statLine).join(' · ')}</td>
                 </tr>
               ))}
             </tbody>
@@ -76,7 +78,7 @@ export function Import({ onImported, sources }: { onImported: () => void; source
         </Panel>
       )}
       <p className="text-small faint">
-        Different PCs add up. On the same PC, where Katsudō and an import both have data for an hour, Katsudō's own recording is used. Importing the same tool again replaces its earlier import.
+        {t('Different PCs add up. On the same PC, where Katsudō and an import both have data for an hour, Katsudō\'s own recording is used. Importing the same tool again replaces its earlier import.')}
       </p>
     </div>
   );
@@ -111,7 +113,7 @@ function SourceCard(props: {
     }
   };
   const choose = async () => {
-    const picked = await open({ multiple: false, directory: false, filters: [props.filter], title: `Choose ${props.file}` });
+    const picked = await open({ multiple: false, directory: false, filters: [props.filter], title: t('Choose {file}', { file: props.file }) });
     if (typeof picked === 'string') scan(picked);
   };
   const run = async () => {
@@ -134,33 +136,33 @@ function SourceCard(props: {
   let value = 0;
   switch (st.phase) {
     case 'idle':
-      detail = detected ? 'Found on this computer. Use it, or choose a backup copy.' : `Choose ${props.file} from the data folder or a backup.`;
-      action = detected ? { label: 'Use this database', run: () => scan(detected) } : { label: 'Choose file…', run: choose };
+      detail = detected ? t('Found on this computer. Use it, or choose a backup copy.') : t('Choose {file} from the data folder or a backup.', { file: props.file });
+      action = detected ? { label: t('Use this database'), run: () => scan(detected) } : { label: t('Choose file…'), run: choose };
       break;
     case 'scanning':
-      detail = 'Reading the database. If the tool is running, a private copy is made first.';
+      detail = t('Reading the database. If the tool is running, a private copy is made first.');
       break;
     case 'ready':
-      detail = `Found ${formatCount(s!.days)} days, ${range}.` +
-        (s!.overlap_days
-          ? ` ${formatCount(s!.overlap_days)} of them ${s!.overlap_days === 1 ? 'overlaps' : 'overlap'} data Katsudō already has; Katsudō's own data is kept for those hours.`
-          : '') +
-        (s!.previous_import ? ` This replaces the import from ${dateTime(s!.previous_import)}.` : '');
-      stats = s!.stats;
-      action = { label: `Import ${formatCount(s!.days)} days`, run };
+      detail = [
+        tn('Found {n} days, {range}.', s!.days, { range }),
+        s!.overlap_days ? tn('{n} of them overlap data Katsudō already has; Katsudō\'s own data is kept for those hours.', s!.overlap_days) : '',
+        s!.previous_import ? t('This replaces the import from {when}.', { when: dateTime(s!.previous_import) }) : '',
+      ].filter(Boolean).join(sentenceGap);
+      stats = s!.stats.map(shownStat);
+      action = { label: tn('Import {n} days', s!.days), run };
       break;
     case 'importing':
       value = progress && progress.total ? progress.done / progress.total : 0;
-      detail = progress ? progress.phase + (progress.total > 10 ? ` · ${formatCount(progress.done)} of ${formatCount(progress.total)}` : '') : 'Starting';
+      detail = progressText(progress);
       break;
     case 'done':
-      detail = 'Imported. It shows up in every view now.';
-      stats = st.result;
-      action = { label: 'Choose another file…', run: choose };
+      detail = t('Imported. It shows up in every view now.');
+      stats = st.result?.map(shownStat);
+      action = { label: t('Choose another file…'), run: choose };
       break;
     case 'error':
       detail = st.error;
-      action = { label: 'Choose another file…', run: choose };
+      action = { label: t('Choose another file…'), run: choose };
       break;
   }
 
@@ -177,9 +179,9 @@ function SourceCard(props: {
         onAction={action?.run}
       />
       <div className="row">
-        {st.phase === 'importing' && <Button size="sm" variant="ghost" onClick={() => api.cancelImport()}>Cancel import</Button>}
+        {st.phase === 'importing' && <Button size="sm" variant="ghost" onClick={() => api.cancelImport()}>{t('Cancel import')}</Button>}
         {(st.phase === 'idle' && detected) || st.phase === 'ready' ? (
-          <Button size="sm" variant="ghost" onClick={choose}>Choose a different file…</Button>
+          <Button size="sm" variant="ghost" onClick={choose}>{t('Choose a different file…')}</Button>
         ) : null}
       </div>
       {st.phase === 'ready' && s!.notes.length > 0 && (

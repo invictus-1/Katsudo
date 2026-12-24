@@ -14,6 +14,7 @@ pub mod whatpulse;
 #[path = "account.rs"]
 pub mod whatpulse_api;
 
+use crate::words::{fill, tr};
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
@@ -58,7 +59,7 @@ pub struct Ctx<'a> {
 impl Ctx<'_> {
     pub fn report(&self, phase: &str, done: u64, total: u64) -> Result<()> {
         if self.cancel.load(Ordering::Relaxed) {
-            return Err(crate::trouble::unnoted("Import cancelled. Nothing was imported."));
+            return Err(crate::trouble::unnoted(tr("Import cancelled. Nothing was imported.")));
         }
         (self.progress)(Progress { kind: self.kind.into(), phase: phase.into(), done, total });
         Ok(())
@@ -103,7 +104,7 @@ pub fn fmt_bytes(n: i64) -> String {
 /// (the tool is running), copy the database and its log into `tmp` and open the copy.
 pub fn open_source(db: &Path, tmp: &Path) -> Result<(Connection, Option<PrivateCopy>)> {
     if !db.is_file() {
-        return Err(anyhow!("{} was not found", db.display()));
+        return Err(anyhow!(fill("{file} was not found", &[("file", &db.display())])));
     }
     let wal = PathBuf::from(format!("{}-wal", db.display()));
     let has_wal = wal.metadata().map(|m| m.len() > 0).unwrap_or(false);
@@ -141,7 +142,7 @@ impl PrivateCopy {
     pub fn open(&self) -> Result<Connection> {
         #[cfg(windows)]
         if !self.db.owns(&std::fs::File::open(&self.db.path)?) {
-            return Err(anyhow!("The import copy changed. Scan it again."));
+            return Err(anyhow!(tr("The import copy changed. Scan it again.")));
         }
         Ok(Connection::open_with_flags(&self.db.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?)
     }

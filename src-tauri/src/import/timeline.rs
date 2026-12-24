@@ -5,6 +5,7 @@
 use super::{fmt_count, fmt_short, has_table, overlap_days, previous_import, replace_source, stat, Ctx, Overlap, ScanResult, Stat};
 use crate::db::{self, LANE_ACTIVITY, LANE_APP, LANE_DOC, LANE_TAG};
 use crate::tracker::{push_split, Seg};
+use crate::words::{key, tr};
 use anyhow::{anyhow, Result};
 use chrono::NaiveDateTime;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -34,7 +35,7 @@ struct Timelines {
 
 fn timelines(src: &Connection) -> Result<Timelines> {
     if !has_table(src, "Ar_Activity") || !has_table(src, "Ar_Timeline") {
-        return Err(anyhow!("This isn't a ManicTime reports database. Pick ManicTimeReports.db or the folder that holds it."));
+        return Err(anyhow!(tr("This isn't a ManicTime reports database. Pick ManicTimeReports.db or the folder that holds it.")));
     }
     let mut t = Timelines::default();
     let mut stmt = src.prepare("SELECT ReportId, SchemaName FROM Ar_Timeline")?;
@@ -64,7 +65,7 @@ fn count(src: &Connection, report: Option<i64>) -> i64 {
 
 pub fn scan(src: &Connection, ours: &Connection, path: &str) -> Result<ScanResult> {
     let t = timelines(src)?;
-    let base = t.activity.or(t.apps).ok_or_else(|| anyhow!("No computer-usage or application timeline in this database."))?;
+    let base = t.activity.or(t.apps).ok_or_else(|| anyhow!(tr("No computer-usage or application timeline in this database.")))?;
     let (first, last, days): (Option<String>, Option<String>, i64) = src.query_row(
         "SELECT MIN(substr(StartLocalTime, 1, 10)), MAX(substr(EndLocalTime, 1, 10)), COUNT(DISTINCT substr(StartLocalTime, 1, 10))
          FROM Ar_Activity WHERE ReportId = ?1",
@@ -90,19 +91,19 @@ pub fn scan(src: &Connection, ours: &Connection, path: &str) -> Result<ScanResul
         .and_then(|r| src.query_row("SELECT COUNT(*) FROM Ar_Group WHERE ReportId = ?1", [r], |x| x.get(0)).ok())
         .unwrap_or(0);
     let stats = vec![
-        stat("Days", fmt_count(days)),
-        stat("Active", format!("{} h", fmt_count(active_secs / 3600))),
-        stat("Apps", fmt_count(apps)),
-        stat("App segments", fmt_short(count(src, t.apps))),
-        stat("Docs & sites", fmt_short(count(src, t.docs))),
-        stat("Tags", fmt_short(count(src, t.tags))),
+        stat(key("Days"), fmt_count(days)),
+        stat(key("Active"), format!("{} h", fmt_count(active_secs / 3600))),
+        stat(key("Apps"), fmt_count(apps)),
+        stat(key("App segments"), fmt_short(count(src, t.apps))),
+        stat(key("Docs & sites"), fmt_short(count(src, t.docs))),
+        stat(key("Tags"), fmt_short(count(src, t.tags))),
     ];
     let mut notes = vec![
-        "Screenshots are not imported: Katsudō does not store screenshots.".to_string(),
-        "Window titles inside applications are not imported; documents and websites are.".to_string(),
+        tr("Screenshots are not imported: Katsudō does not store screenshots.").to_string(),
+        tr("Window titles inside applications are not imported; documents and websites are.").to_string(),
     ];
     if t.activity.is_none() {
-        notes.push("This database has no computer-usage timeline, so active and away time cannot be imported.".into());
+        notes.push(tr("This database has no computer-usage timeline, so active and away time cannot be imported.").into());
     }
     let overlap = match (&first, &last) {
         (Some(f), Some(l)) => overlap_days(ours, KIND, f, l, Overlap::Timeline),
@@ -126,7 +127,7 @@ pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Resul
     let source = replace_source(tx, KIND, "ManicTime", path)?;
 
     // Groups → (lane, ref). Activity: active = 1, away and locked = 0, power-off skipped.
-    ctx.report("Reading apps, documents and sites", 0, 1)?;
+    ctx.report(tr("Reading apps, documents and sites"), 0, 1)?;
     let mut groups: HashMap<(i64, i64), (i64, i64)> = HashMap::new();
     let mut app_count = 0;
     let mut doc_count = 0;
@@ -177,7 +178,7 @@ pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Resul
     while let Some(r) = rows.next()? {
         done += 1;
         if done % 25_000 == 0 {
-            ctx.report("Importing timelines", done, total as u64)?;
+            ctx.report(tr("Importing timelines"), done, total as u64)?;
         }
         let report: i64 = r.get(0)?;
         let group: Option<i64> = r.get(1)?;
@@ -209,7 +210,7 @@ pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Resul
             written += 1;
         }
     }
-    ctx.report("Importing timelines", total as u64, total as u64)?;
+    ctx.report(tr("Importing timelines"), total as u64, total as u64)?;
 
     let days: i64 = tx
         .query_row(
@@ -220,10 +221,10 @@ pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Resul
         .optional()?
         .unwrap_or(0);
     let summary = vec![
-        stat("Days", fmt_count(days)),
-        stat("Segments", fmt_short(written)),
-        stat("Apps", fmt_count(app_count)),
-        stat("Docs & sites", fmt_count(doc_count)),
+        stat(key("Days"), fmt_count(days)),
+        stat(key("Segments"), fmt_short(written)),
+        stat(key("Apps"), fmt_count(app_count)),
+        stat(key("Docs & sites"), fmt_count(doc_count)),
     ];
     tx.execute("UPDATE source SET summary = ?1 WHERE id = ?2", params![serde_json::to_string(&summary)?, source])?;
     Ok(summary)

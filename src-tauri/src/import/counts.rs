@@ -4,6 +4,7 @@
 
 use super::{fmt_bytes, fmt_count, fmt_short, has_table, overlap_days, previous_import, replace_source, stat, Ctx, Overlap, ScanResult, Stat};
 use crate::{db, hooks, keys, win};
+use crate::words::{fill, key, tr};
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ const METRES_PER_INCH: f64 = 0.0254;
 
 fn check(src: &Connection) -> Result<()> {
     if !has_table(src, "keypresses") || !has_table(src, "mouseclicks") {
-        return Err(anyhow!("This isn't a WhatPulse database. Pick whatpulse.db from the WhatPulse data folder."));
+        return Err(anyhow!(tr("This isn't a WhatPulse database. Pick whatpulse.db from the WhatPulse data folder.")));
     }
     Ok(())
 }
@@ -45,27 +46,24 @@ pub fn scan(src: &Connection, ours: &Connection, path: &str) -> Result<ScanResul
     )?;
     let keys = sum(src, "SELECT SUM(count) FROM keypresses WHERE day >= ?1");
     let clicks = sum(src, "SELECT SUM(count) FROM mouseclicks WHERE day >= ?1");
-    let mut stats = vec![stat("Days", fmt_count(days)), stat("Keys", fmt_short(keys)), stat("Clicks", fmt_short(clicks))];
+    let mut stats = vec![stat(key("Days"), fmt_count(days)), stat(key("Keys"), fmt_short(keys)), stat(key("Clicks"), fmt_short(clicks))];
     if has_table(src, "network_interface_bandwidth") {
         let down = sum(src, "SELECT SUM(download) FROM network_interface_bandwidth WHERE day >= ?1");
         let up = sum(src, "SELECT SUM(upload) FROM network_interface_bandwidth WHERE day >= ?1");
-        stats.push(stat("Downloaded", fmt_bytes(down)));
-        stats.push(stat("Uploaded", fmt_bytes(up)));
+        stats.push(stat(key("Downloaded"), fmt_bytes(down)));
+        stats.push(stat(key("Uploaded"), fmt_bytes(up)));
     }
     if has_table(src, "applications") {
         let apps: i64 = src.query_row("SELECT COUNT(*) FROM applications", [], |r| r.get(0))?;
-        stats.push(stat("Apps", fmt_count(apps)));
+        stats.push(stat(key("Apps"), fmt_count(apps)));
     }
     let mut notes = vec![
-        "App time comes from Katsudō's own timeline and ManicTime; WhatPulse adds keys, clicks and traffic per app.".to_string(),
-        "Clicks per button, key combinations and per-website stats are not imported yet.".to_string(),
+        tr("App time comes from Katsudō's own timeline and ManicTime; WhatPulse adds keys, clicks and traffic per app.").to_string(),
+        tr("Clicks per button, key combinations and per-website stats are not imported yet.").to_string(),
     ];
     let unplaced = unplaced_keys(src)?;
     if unplaced > 0 {
-        notes.push(format!(
-            "{} presses are on keys the keyboard map can't place yet. They count in every total and are kept for later.",
-            fmt_short(unplaced)
-        ));
+        notes.push(fill("{n} presses are on keys the keyboard map can't place yet. They count in every total and are kept for later.", &[("n", &fmt_short(unplaced))]));
     }
     let overlap = match (&first, &last) {
         (Some(f), Some(l)) => overlap_days(ours, KIND, f, l, Overlap::Input),
@@ -97,7 +95,7 @@ pub fn import(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Resul
     // This database has real hours where an account import of the same PC only has pulses.
     let replaced = super::whatpulse_api::yield_days(tx)?;
     if replaced > 0 {
-        stats.push(stat("WhatPulse account days it replaces", fmt_count(replaced)));
+        stats.push(stat(key("WhatPulse account days it replaces"), fmt_count(replaced)));
     }
     Ok(stats)
 }
@@ -107,7 +105,7 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
     let source = replace_source(tx, KIND, "WhatPulse", path)?;
 
     // Apps, by WhatPulse path.
-    ctx.report("Reading apps", 0, 6)?;
+    ctx.report(tr("Reading apps"), 0, 6)?;
     let mut app_ids: HashMap<String, i64> = HashMap::new();
     let mut app_for = |tx: &Connection, path: &str, name: &str| -> Result<i64> {
         if let Some(id) = app_ids.get(path) {
@@ -129,7 +127,7 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
     }
 
     // Hour totals, then the per-app split; whatever WhatPulse didn't attribute goes to app 0.
-    ctx.report("Reading keys, clicks and scrolls", 1, 6)?;
+    ctx.report(tr("Reading keys, clicks and scrolls"), 1, 6)?;
     let mut totals: HashMap<(String, i64), Input> = HashMap::new();
     let hourly = [
         ("keypresses", "SUM(count)"),
@@ -198,7 +196,7 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
             per_app.insert((day.clone(), *hour, 0), rest);
         }
     }
-    ctx.report("Writing hourly input", 2, 6)?;
+    ctx.report(tr("Writing hourly input"), 2, 6)?;
     {
         let mut ins = tx.prepare_cached(
             "INSERT INTO input_hour (day, hour, source, app_id, keys, clicks, scrolls, distance_m)
@@ -209,7 +207,7 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
         }
     }
 
-    ctx.report("Writing keys per day", 3, 6)?;
+    ctx.report(tr("Writing keys per day"), 3, 6)?;
     let mut key_rows = 0i64;
     if has_table(src, "keypress_frequency") {
         let mut per_day: HashMap<(String, String), i64> = HashMap::new();
@@ -225,7 +223,7 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
         }
     }
 
-    ctx.report("Writing network traffic", 4, 6)?;
+    ctx.report(tr("Writing network traffic"), 4, 6)?;
     if has_table(src, "network_interface_bandwidth") {
         let mut stmt = src.prepare(
             "SELECT day, hour, SUM(download), SUM(upload) FROM network_interface_bandwidth WHERE day >= ?1 GROUP BY day, hour",
@@ -237,7 +235,7 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
         }
     }
 
-    ctx.report("Writing uptime", 5, 6)?;
+    ctx.report(tr("Writing uptime"), 5, 6)?;
     if has_table(src, "uptime_hour") {
         let mut stmt = src.prepare("SELECT day, hour, SUM(msec_active) FROM uptime_hour WHERE day >= ?1 GROUP BY day, hour")?;
         let mut ins = tx.prepare_cached("INSERT INTO uptime_hour (day, hour, source, ms) VALUES (?1, ?2, ?3, ?4)")?;
@@ -246,9 +244,9 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
             ins.execute(params![day, hour, source, ms])?;
         }
     }
-    ctx.report("Writing click positions", 6, 7)?;
+    ctx.report(tr("Writing click positions"), 6, 7)?;
     let click_points = import_clicks(src, tx, source)?;
-    ctx.report("Done", 7, 7)?;
+    ctx.report(tr("Done"), 7, 7)?;
 
     let (days, keys_total, clicks_total): (i64, i64, i64) = tx.query_row(
         "SELECT COUNT(DISTINCT day), COALESCE(SUM(keys), 0), COALESCE(SUM(clicks), 0) FROM input_hour WHERE source = ?1",
@@ -256,15 +254,15 @@ fn copy_database(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Re
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let summary = vec![
-        stat("Days", fmt_count(days)),
-        stat("Keys", fmt_short(keys_total)),
-        stat("Clicks", fmt_short(clicks_total)),
-        stat("Apps", fmt_count(app_ids.len() as i64)),
-        stat("Key rows", fmt_short(key_rows)),
+        stat(key("Days"), fmt_count(days)),
+        stat(key("Keys"), fmt_short(keys_total)),
+        stat(key("Clicks"), fmt_short(clicks_total)),
+        stat(key("Apps"), fmt_count(app_ids.len() as i64)),
+        stat(key("Key rows"), fmt_short(key_rows)),
     ];
     let mut summary = summary;
     if click_points > 0 {
-        summary.push(stat("Click positions", fmt_short(click_points)));
+        summary.push(stat(key("Click positions"), fmt_short(click_points)));
     }
     tx.execute("UPDATE source SET summary = ?1 WHERE id = ?2", params![serde_json::to_string(&summary)?, source])?;
     Ok(summary)

@@ -12,12 +12,15 @@
 mod alt;
 mod counter;
 mod webview2;
+#[path = "../../../src-tauri/src/words.rs"]
+mod words;
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+use words::{fill, key, tr};
 
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/katsudo.exe.deflate"));
 /// The licence texts, for the `licences` folder beside the app.
@@ -109,7 +112,7 @@ struct Launch {
 fn emit(app: Option<&AppHandle>, pct: f64, step: &'static str, detail: impl std::fmt::Display) {
     write_log(step, None);
     if let Some(app) = app {
-        let _ = app.emit("setup-step", Step { pct, log: format!("{step} {detail}").trim_end().to_string() });
+        let _ = app.emit("setup-step", Step { pct, log: format!("{} {detail}", tr(step)).trim_end().to_string() });
     }
 }
 
@@ -213,8 +216,8 @@ fn refuse_parent_components_and_virtual_destinations() {
 /// Publish a complete new file. Writing through an existing name could
 /// change another file linked to it, including an old staging file.
 fn put_file(path: &Path, mut input: impl std::io::Read) -> anyhow::Result<()> {
-    if !direct(path) { anyhow::bail!("Choose a folder without links."); }
-    let parent = path.parent().context("Missing install folder")?;
+    if !direct(path) { anyhow::bail!(tr("Choose a folder without links.")); }
+    let parent = path.parent().context(tr("Missing install folder"))?;
     let tick = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
     let tmp = parent.join(format!("katsudo-{}-{tick}.new", std::process::id()));
     let mut out = std::fs::File::create_new(&tmp)?;
@@ -310,7 +313,7 @@ fn check_dir(dir: &str) -> anyhow::Result<PathBuf> {
     let p = PathBuf::from(d);
     let bad = d.chars().skip(2).any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*' | ':')) || d.starts_with("::");
     if d.is_empty() || p.file_name().is_none() || !direct(&p) || bad {
-        anyhow::bail!("Katsudō can't be installed in \"{d}\". Pick a normal folder on a drive, for example {}.", default_dir().display());
+        anyhow::bail!(fill("Katsudō can't be installed in \"{folder}\". Pick a normal folder on a drive, for example {example}.", &[("folder", &d), ("example", &default_dir().display())]));
     }
     Ok(p)
 }
@@ -469,7 +472,7 @@ fn stop_app(app: Option<&AppHandle>, dir: &Path, pct: f64) {
     if running(&exe).is_empty() {
         return;
     }
-    emit(app, pct, "asking Katsudō to save and close", "");
+    emit(app, pct, key("asking Katsudō to save and close"), "");
     if !signal_quit(&exe) {
         let _ = quietly(|| app_command(&exe).arg("--quit").spawn());
     }
@@ -478,7 +481,7 @@ fn stop_app(app: Option<&AppHandle>, dir: &Path, pct: f64) {
         std::thread::sleep(Duration::from_millis(150));
     }
     for pid in running(&exe) {
-        emit(app, pct, "an older version did not close by itself; stopping it", "");
+        emit(app, pct, key("an older version did not close by itself; stopping it"), "");
         terminate(pid);
     }
     std::thread::sleep(Duration::from_millis(300));
@@ -549,6 +552,12 @@ fn shortcut_paths() -> Vec<PathBuf> {
 
 // ---- commands -----------------------------------------------------------------------
 
+/// The texts of the page's language. It asks before it shows anything.
+#[tauri::command]
+fn words() -> tauri::ipc::Response {
+    tauri::ipc::Response::new(words::json(words::lang()))
+}
+
 #[tauri::command]
 fn info(launch: tauri::State<Launch>) -> Info {
     look(&launch)
@@ -562,7 +571,7 @@ fn look(launch: &Launch) -> Info {
         mode: launch.mode,
         version: VERSION,
         era: launch.era.clone(),
-        existing_version: if installed { Some(reg::get(uninstall_key(), "DisplayVersion").unwrap_or_else(|| "an earlier version".into())) } else { None },
+        existing_version: if installed { Some(reg::get(uninstall_key(), "DisplayVersion").unwrap_or_else(|| tr("an earlier version").into())) } else { None },
         running: !running(&dir.join(APP_EXE)).is_empty(),
         autostart: !installed
             || reg::get(run_key(), RUN_VALUE).is_some()
@@ -591,76 +600,76 @@ async fn install(app: AppHandle, opts: Options) -> Result<String, String> {
 /// Installs Katsudō. The answer is something to tell you at the end, or nothing.
 fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     let dir = check_dir(&o.dir)?;
-    emit(app, 0.04, "target", dir.display());
+    emit(app, 0.04, key("target"), dir.display());
     stop_app(app, &dir, 0.08);
 
-    emit(app, 0.15, "unpacking katsudo.exe", format!("({:.1} MB)", APP_SIZE.parse::<f64>().unwrap_or(0.0) / 1e6));
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    emit(app, 0.15, key("unpacking katsudo.exe"), format!("({:.1} MB)", APP_SIZE.parse::<f64>().unwrap_or(0.0) / 1e6));
+    std::fs::create_dir_all(&dir).with_context(|| fill("Couldn\'t create {path}", &[("path", &dir.display())]))?;
     let exe = dir.join(APP_EXE);
-    let bytes = miniz_oxide::inflate::decompress_to_vec(PAYLOAD).map_err(|e| anyhow::anyhow!("the installer is damaged: {e:?}"))?;
+    let bytes = miniz_oxide::inflate::decompress_to_vec(PAYLOAD).map_err(|e| anyhow::anyhow!("{} ({e:?})", tr("The installer is damaged.")))?;
     put_program(app, &dir, &bytes)?;
-    emit(app, 0.45, "katsudo.exe written", "");
+    emit(app, 0.45, key("katsudo.exe written"), "");
 
     let me = std::env::current_exe()?;
     let uninstaller = dir.join(UNINSTALL_EXE);
     if me != uninstaller {
-        put_file(&uninstaller, std::fs::File::open(&me)?).with_context(|| format!("writing {}", uninstaller.display()))?;
+        put_file(&uninstaller, std::fs::File::open(&me)?).with_context(|| fill("Couldn\'t write {path}", &[("path", &uninstaller.display())]))?;
     }
-    emit(app, 0.55, "uninstall.exe written", "");
+    emit(app, 0.55, key("uninstall.exe written"), "");
     let licences = dir.join("licences");
-    if !direct(&licences) { anyhow::bail!("The licence folder is redirected."); }
-    std::fs::create_dir_all(&licences).with_context(|| format!("creating {}", licences.display()))?;
+    if !direct(&licences) { anyhow::bail!(tr("The licence folder is redirected.")); }
+    std::fs::create_dir_all(&licences).with_context(|| fill("Couldn\'t create {path}", &[("path", &licences.display())]))?;
     for (name, packed) in LICENCES {
-        let text = miniz_oxide::inflate::decompress_to_vec(packed).map_err(|e| anyhow::anyhow!("the installer is damaged: {e:?}"))?;
-        put_file(&licences.join(name), &text[..]).with_context(|| format!("writing {name}"))?;
+        let text = miniz_oxide::inflate::decompress_to_vec(packed).map_err(|e| anyhow::anyhow!("{} ({e:?})", tr("The installer is damaged.")))?;
+        put_file(&licences.join(name), &text[..]).with_context(|| fill("Couldn't write {path}", &[("path", name)]))?;
     }
 
     for old in shortcut_paths().into_iter().filter(|p| direct(p)) {
         let _ = std::fs::remove_file(old);
     }
     if let Some(programs) = programs_dir().filter(|d| direct(&d.join("Katsudō.lnk"))) {
-        shortcut(&programs.join("Katsudō.lnk"), &exe, "Katsudō activity tracker").with_context(|| format!("adding the Start menu shortcut in {}", programs.display()))?;
-        emit(app, 0.65, "start menu shortcut added", "");
+        shortcut(&programs.join("Katsudō.lnk"), &exe, tr("Katsudō activity tracker")).with_context(|| fill("Couldn't add the Start menu shortcut in {path}", &[("path", &programs.display())]))?;
+        emit(app, 0.65, key("start menu shortcut added"), "");
     }
     if o.desktop {
         if let Some(desktop) = desktop_dir().filter(|d| direct(&d.join("Katsudō.lnk"))) {
-            shortcut(&desktop.join("Katsudō.lnk"), &exe, "Katsudō activity tracker").with_context(|| format!("adding the desktop shortcut in {}", desktop.display()))?;
-            emit(app, 0.7, "desktop shortcut added", "");
+            shortcut(&desktop.join("Katsudō.lnk"), &exe, tr("Katsudō activity tracker")).with_context(|| fill("Couldn't add the desktop shortcut in {path}", &[("path", &desktop.display())]))?;
+            emit(app, 0.7, key("desktop shortcut added"), "");
         }
     }
 
     let quoted = |p: &Path| format!("\"{}\"", p.display());
-    reg::set_str(uninstall_key(), "DisplayName", "Katsudō").context("registering Katsudō with Windows")?;
-    reg::set_str(uninstall_key(), "DisplayVersion", VERSION).context("registering Katsudō with Windows")?;
-    reg::set_str(uninstall_key(), "Publisher", "Katsudō").context("registering Katsudō with Windows")?;
-    reg::set_str(uninstall_key(), "DisplayIcon", &exe.to_string_lossy()).context("registering Katsudō with Windows")?;
-    reg::set_str(uninstall_key(), "InstallLocation", &dir.to_string_lossy()).context("registering Katsudō with Windows")?;
-    reg::set_str(uninstall_key(), "UninstallString", &format!("{} --uninstall", quoted(&uninstaller))).context("registering Katsudō with Windows")?;
+    reg::set_str(uninstall_key(), "DisplayName", "Katsudō").context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_str(uninstall_key(), "DisplayVersion", VERSION).context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_str(uninstall_key(), "Publisher", "Katsudō").context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_str(uninstall_key(), "DisplayIcon", &exe.to_string_lossy()).context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_str(uninstall_key(), "InstallLocation", &dir.to_string_lossy()).context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_str(uninstall_key(), "UninstallString", &format!("{} --uninstall", quoted(&uninstaller))).context(tr("Couldn't register Katsudō with Windows"))?;
     // Versions before 1.6 promised a silent uninstall there never was.
     reg::delete_value(uninstall_key(), "QuietUninstallString");
-    reg::set_u32(uninstall_key(), "EstimatedSize", (bytes.len() as u64 / 1024 + 4096) as u32).context("registering Katsudō with Windows")?;
-    reg::set_u32(uninstall_key(), "NoModify", 1).context("registering Katsudō with Windows")?;
-    reg::set_u32(uninstall_key(), "NoRepair", 1).context("registering Katsudō with Windows")?;
-    emit(app, 0.8, "registered in apps & features", "");
+    reg::set_u32(uninstall_key(), "EstimatedSize", (bytes.len() as u64 / 1024 + 4096) as u32).context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_u32(uninstall_key(), "NoModify", 1).context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_u32(uninstall_key(), "NoRepair", 1).context(tr("Couldn't register Katsudō with Windows"))?;
+    emit(app, 0.8, key("registered in apps & features"), "");
 
-    reg::set_str(app_key(), "InstallDir", &dir.to_string_lossy()).context("registering Katsudō with Windows")?;
-    reg::set_str(app_key(), "Version", VERSION).context("registering Katsudō with Windows")?;
-    reg::set_u32(app_key(), "InstallerAutostart", o.autostart as u32).context("registering Katsudō with Windows")?;
+    reg::set_str(app_key(), "InstallDir", &dir.to_string_lossy()).context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_str(app_key(), "Version", VERSION).context(tr("Couldn't register Katsudō with Windows"))?;
+    reg::set_u32(app_key(), "InstallerAutostart", o.autostart as u32).context(tr("Couldn't register Katsudō with Windows"))?;
     if o.keep_era && ERAS.contains(&o.era.as_str()) {
-        reg::set_str(app_key(), "InitialTheme", &o.era).context("registering Katsudō with Windows")?;
+        reg::set_str(app_key(), "InitialTheme", &o.era).context(tr("Couldn't register Katsudō with Windows"))?;
     } else {
         reg::delete_value(app_key(), "InitialTheme");
     }
     if o.autostart {
-        reg::set_str(run_key(), RUN_VALUE, &format!("{} --minimized", quoted(&exe))).context("registering Katsudō with Windows")?;
-        emit(app, 0.9, "starts with windows", "");
+        reg::set_str(run_key(), RUN_VALUE, &format!("{} --minimized", quoted(&exe))).context(tr("Couldn't register Katsudō with Windows"))?;
+        emit(app, 0.9, key("starts with windows"), "");
     } else {
         reg::delete_value(run_key(), RUN_VALUE);
-        emit(app, 0.9, "will not start with windows", "");
+        emit(app, 0.9, key("will not start with windows"), "");
     }
     // Windows would ask about the counter. A quiet update leaves it as it is.
     let note = if app.is_some() { set_counter(app, o.counter) } else { "" };
-    emit(app, 1.0, "done", "");
+    emit(app, 1.0, key("done"), "");
     Ok(note.into())
 }
 
@@ -673,7 +682,7 @@ fn put_program(app: Option<&AppHandle>, dir: &Path, bytes: &[u8]) -> anyhow::Res
         stop_app(app, dir, 0.3);
         put = put_file(&exe, bytes);
     }
-    put.with_context(|| format!("replacing {} (is an old Katsudō still running?)", exe.display()))
+    put.with_context(|| fill("Couldn't replace {path} (is an old Katsudō still running?)", &[("path", &exe.display())]))
 }
 
 /// `--update`: the new version over the Katsudō that is here, with the choices it has. Nothing is
@@ -729,15 +738,15 @@ fn set_counter(app: Option<&AppHandle>, on: bool) -> &'static str {
         return "";
     }
     if counter::needs_change(on) {
-        emit(app, 0.94, "windows asks about the counter for administrator apps", "");
+        emit(app, 0.94, key("windows asks about the counter for administrator apps"), "");
     }
     let how = counter::set(on);
     log_counter(on, how);
     match (how, on) {
         (counter::Outcome::Done, _) => "",
-        (counter::Outcome::OtherAccount, true) => "Apps run as administrator aren't counted: that only works in a Windows account that is an administrator itself.",
-        (_, true) => "Apps run as administrator aren't counted: the counter couldn't be added. Settings in Katsudō can try again.",
-        (_, false) => "The counter for apps run as administrator couldn't be removed. Settings in Katsudō can try again.",
+        (counter::Outcome::OtherAccount, true) => tr("Apps run as administrator aren't counted: that only works in a Windows account that is an administrator itself."),
+        (_, true) => tr("Apps run as administrator aren't counted: the counter couldn't be added. Settings in Katsudō can try again."),
+        (_, false) => tr("The counter for apps run as administrator couldn't be removed. Settings in Katsudō can try again."),
     }
 }
 
@@ -783,27 +792,27 @@ async fn uninstall(app: AppHandle, remove_data: bool) -> Result<String, String> 
 
 /// Removes Katsudō. The answer is what had to stay, to tell you at the end, or nothing.
 fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyhow::Result<String> {
-    let (admin, data, mut left) = (admin(), data_dirs(), String::new());
+    let (admin, data, mut left) = (admin(), data_dirs(), Vec::<String>::new());
     if !removal_root(dir) || data.len() != 2 || data.iter().any(|d| !removal_root(d)) {
-        anyhow::bail!("The program or data folder is linked or unreadable. Nothing was removed.");
+        anyhow::bail!(tr("The program or data folder is linked or unreadable. Nothing was removed."));
     }
     if !installed_at(dir) || !direct(&dir.join(APP_EXE)) || !direct(&dir.join(UNINSTALL_EXE))
         || !dir.join(UNINSTALL_EXE).is_file() || data.iter().any(|p| !p.parent().is_some_and(direct)) {
-        anyhow::bail!("The registered installation or data folder couldn't be confirmed. Nothing was removed.");
+        anyhow::bail!(tr("The registered installation or data folder couldn't be confirmed. Nothing was removed."));
     }
     stop_app(app, dir, 0.1);
     // The list of problems is no history worth keeping, and nothing would empty it any more.
     let forgotten = data.iter().all(|d| forget_problems(d, admin));
     for lnk in shortcut_paths().into_iter().filter(|p| direct(p)) {
         if std::fs::remove_file(&lnk).is_ok() {
-            emit(app, 0.3, "removed", lnk.file_name().unwrap_or_default().to_string_lossy());
+            emit(app, 0.3, key("removed"), lnk.file_name().unwrap_or_default().to_string_lossy());
         }
     }
     reg::delete_value(run_key(), RUN_VALUE);
     if !test_mode() {
         reg::delete_value(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", RUN_VALUE);
         if counter::needs_change(false) {
-            emit(app, 0.4, "windows asks about removing the counter", "");
+            emit(app, 0.4, key("windows asks about removing the counter"), "");
             log_counter(false, counter::set(false));
         }
     }
@@ -813,16 +822,16 @@ fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyho
     for name in [APP_EXE, UNINSTALL_EXE] {
         let file = dir.join(name);
         if me.as_ref().is_some_and(|me| me.to_string_lossy().eq_ignore_ascii_case(&file.to_string_lossy())) {
-            left += &format!("Only the uninstaller is left in {}. You can delete that folder yourself. ", dir.display());
+            left.push(fill("Only the uninstaller is left in {path}. You can delete that folder yourself.", &[("path", &dir.display())]));
             continue;
         }
         patiently(|| if file.exists() { std::fs::remove_file(&file) } else { Ok(()) })
-            .with_context(|| format!("{} couldn't be deleted. Katsudō is still in Windows' list of apps, so you can try again", file.display()))?;
+            .with_context(|| fill("{path} couldn't be deleted. Katsudō is still in Windows' list of apps, so you can try again", &[("path", &file.display())]))?;
     }
     // After the files: while one of them can't be deleted, Katsudō stays in Windows' list and can be removed again.
     reg::delete_tree(uninstall_key());
     reg::delete_tree(app_key());
-    emit(app, 0.5, "removed from apps & features and sign-in", "");
+    emit(app, 0.5, key("removed from apps & features and sign-in"), "");
     let licences = dir.join("licences");
     for (name, _) in LICENCES {
         if no_links(dir, &licences.join(name)) {
@@ -831,31 +840,31 @@ fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyho
     }
     let _ = std::fs::remove_dir(&licences);
     let _ = std::fs::remove_dir(dir);
-    emit(app, 0.7, "removed", dir.display());
+    emit(app, 0.7, key("removed"), dir.display());
     let mut linked = false;
     if remove_data {
         for data in data.iter().filter(|d| d.exists()) {
             // Of a link only the link goes, so what it leads to is still there.
             if std::fs::symlink_metadata(data).is_ok_and(|m| m.is_symlink()) {
                 linked = true;
-                left += &format!("{} was only a link to another folder. The link is gone, but what it led to is still there. ", data.display());
+                left.push(fill("{path} was only a link to another folder. The link is gone, but what it led to is still there.", &[("path", &data.display())]));
             } else {
                 // Someone keeps the backups on another drive, for example.
                 for inside in std::fs::read_dir(data).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|k| k.is_symlink())) {
-                    left += &format!("{} was only a link. The link is gone, but what it led to is still there. ", inside.path().display());
+                    left.push(fill("{path} was only a link. The link is gone, but what it led to is still there.", &[("path", &inside.path().display())]));
                 }
             }
-            std::fs::remove_dir_all(data).with_context(|| format!("deleting {}", data.display()))?;
-            emit(app, 0.9, "deleted", data.display());
+            std::fs::remove_dir_all(data).with_context(|| fill("Couldn't delete {path}", &[("path", &data.display())]))?;
+            emit(app, 0.9, key("deleted"), data.display());
         }
     } else {
-        emit(app, 0.9, "kept your database and backups", "");
+        emit(app, 0.9, key("kept your database and backups"), "");
     }
     if !forgotten && (linked || !remove_data) {
-        left += "The list of problems Katsudō kept (the file problems.txt) couldn't be deleted. It holds no names, only what went wrong and when.";
+        left.push(tr("The list of problems Katsudō kept (the file problems.txt) couldn't be deleted. It holds no names, only what went wrong and when.").into());
     }
-    emit(app, 1.0, "done", "");
-    Ok(left.trim_end().into())
+    emit(app, 1.0, key("done"), "");
+    Ok(left.join(words::gap()))
 }
 
 /// Windows' System32 folder, asked of Windows itself: a program started by bare name could be
@@ -940,6 +949,8 @@ fn main() {
     if let Some(code) = counter::command(&args) {
         std::process::exit(code);
     }
+    // Setup speaks the language of Windows.
+    words::speak(None);
     let arg_after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let me = std::env::current_exe().unwrap_or_default();
     let named_uninstall = me.file_name().map(|n| n.eq_ignore_ascii_case(UNINSTALL_EXE)).unwrap_or(false);
@@ -963,7 +974,7 @@ fn main() {
         }
     }
 
-    if !webview2::ensure("Katsudō Setup", false) {
+    if !webview2::ensure(tr("Katsudō Setup||a window's title"), false) {
         std::process::exit(1);
     }
 
@@ -976,7 +987,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(launch)
-        .invoke_handler(tauri::generate_handler![info, install, launch_app, uninstall, quit])
+        .invoke_handler(tauri::generate_handler![words, info, install, launch_app, uninstall, quit])
         .setup(|app| {
             app.webview_windows().values().for_each(alt::opens_no_menu);
             Ok(())

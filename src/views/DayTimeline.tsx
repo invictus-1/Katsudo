@@ -2,6 +2,7 @@ import { api, type DayView } from '../api';
 import { Timeline } from '../ds/katsudo';
 import type { TimelineLane } from '../ds/katsudo';
 import { formatDuration, rankRefs, toSegments, useData } from '../lib';
+import { t, tn } from '../words';
 
 /** The day's lanes, in the design system's fixed order. */
 export function DayTimeline({ data, live, full }: { data: DayView; live?: boolean; full?: boolean }) {
@@ -10,46 +11,46 @@ export function DayTimeline({ data, live, full }: { data: DayView; live?: boolea
   const docTone = rankRefs(data.docs_lane);
   const lanes: TimelineLane[] = [
     {
-      label: 'Activity',
-      segments: toSegments(data.activity, (s) => (s.ref === 1 ? 'amber' : 'idle'), (s) => (s.ref === 1 ? 'Active' : 'Away')),
+      label: t('Activity'),
+      segments: toSegments(data.activity, (s) => (s.ref === 1 ? 'amber' : 'idle'), (s) => (s.ref === 1 ? t('Active') : t('Away'))),
     },
     {
-      label: 'Applications',
-      segments: toSegments(data.apps_lane, (s) => appTone.get(s.ref) ?? 'sky', (s) => data.names[s.ref] ?? 'App'),
+      label: t('Applications'),
+      segments: toSegments(data.apps_lane, (s) => appTone.get(s.ref) ?? 'sky', (s) => data.names[s.ref] ?? t('App')),
     },
   ];
   if (data.docs_lane.length) {
     lanes.push({
-      label: 'Documents',
-      segments: toSegments(data.docs_lane, (s) => docTone.get(s.ref) ?? 'sky', (s) => data.titles[s.ref] ?? 'Document'),
+      label: t('Documents'),
+      segments: toSegments(data.docs_lane, (s) => docTone.get(s.ref) ?? 'sky', (s) => data.titles[s.ref] ?? t('Document')),
     });
   }
   if (data.rule_tags.length) {
-    const tag = (id: number) => tagSetup.data?.tags.find((t) => t.id === id);
+    const tag = (id: number) => tagSetup.data?.tags.find((x) => x.id === id);
     lanes.push({
-      label: 'Tags',
-      segments: toSegments(data.rule_tags, (s) => (tag(s.ref)?.color ?? 'sky') as 'amber', (s) => tag(s.ref)?.name ?? 'Tag'),
+      label: t('Tags'),
+      segments: toSegments(data.rule_tags, (s) => (tag(s.ref)?.color ?? 'sky') as 'amber', (s) => tag(s.ref)?.name ?? t('Tag')),
     });
   }
   if (data.flow.sessions.length) {
     lanes.push({
-      label: 'Flow',
+      label: t('Flow'),
       segments: data.flow.sessions.map((s) => ({
         from: Math.max(0, s.from),
         to: Math.min(24, s.to),
         tone: (s.color ?? 'lime') as 'lime',
-        title: `${s.label} · ${formatDuration(s.end - s.start)}${s.breaks ? ` · ${s.breaks} short ${s.breaks === 1 ? 'detour' : 'detours'}` : ''}`,
+        title: `${s.label} · ${formatDuration(s.end - s.start)}${s.breaks ? ` · ${tn('{n} short detours', s.breaks)}` : ''}`,
       })),
     });
   }
   if (data.tags_lane.length) {
-    lanes.push({ label: 'ManicTime tags', segments: toSegments(data.tags_lane, () => 'amber', (s) => data.titles[s.ref] ?? 'Tag') });
+    lanes.push({ label: t('ManicTime tags'), segments: toSegments(data.tags_lane, () => 'amber', (s) => data.titles[s.ref] ?? t('Tag')) });
   }
   const peak = Math.max(1, ...data.hourly.map((h) => h.keys));
   const keyLane = data.hourly
     .filter((h) => h.keys > 0)
-    .map((h) => ({ from: h.hour + 0.08, to: h.hour + 0.08 + 0.84 * Math.max(0.08, h.keys / peak), tone: 'cyan' as const, title: `${h.keys.toLocaleString('en-US')} keys` }));
-  if (keyLane.length) lanes.push({ label: 'Keys / hour', segments: keyLane });
+    .map((h) => ({ from: h.hour + 0.08, to: h.hour + 0.08 + 0.84 * Math.max(0.08, h.keys / peak), tone: 'cyan' as const, title: tn('{n} keys', h.keys) }));
+  if (keyLane.length) lanes.push({ label: t('Keys / hour'), segments: keyLane });
 
   const now = new Date();
   const nowH = now.getHours() + now.getMinutes() / 60;

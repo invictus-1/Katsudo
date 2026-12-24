@@ -30,21 +30,13 @@ import '../ds/tokens.css';
 import '../ds/katsudo.css';
 import '../themes/themes.css';
 import './nudge.css';
+import { useWordFonts } from '../wordfonts';
+import { duration as lasted, lang, loadWords, span, t } from '../words';
 
 interface Nudge { kind: string; name: string; minutes: number; secs: number; kpm: number; heavy: boolean; era: string }
 const AUTO_CLOSE_MS = 45_000;
 
-const duration = (s: number) => {
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m} min`;
-};
-/** A goal's length in words: "45 min", "2 h", "1 h 30 min". */
-const span = (minutes: number) => {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
-};
+const duration = (s: number) => (s >= 3600 ? lasted(s) : span(Math.floor(s / 60)));
 // App and tag names are the user's own text; they go into the page as text, never as markup.
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const respond = (action: string) => invoke('nudge_respond', { action });
@@ -52,19 +44,21 @@ const respond = (action: string) => invoke('nudge_respond', { action });
 /** Title, line under it, and the buttons (action, label), most likely first. */
 function words(n: Nudge): [string, string, [string, string][]] {
   if (n.kind === 'goal') {
-    return [`Goal reached: ${span(n.minutes)} of ${esc(n.name)}.`, `That's today's target, with ${duration(n.secs)} on the clock.`, [['ok', 'Nice']]];
+    return [t('Goal reached: {time} of {name}.', { time: span(n.minutes), name: esc(n.name) }), t('That\'s today\'s target, with {time} on the clock.', { time: duration(n.secs) }), [['ok', t('Nice||button: thanks')]]];
   }
   if (n.kind === 'limit') {
-    return [`That's your ${span(n.minutes)} of ${esc(n.name)} for today.`, `The limit you set. ${duration(n.secs)} so far.`, [['ok', 'Got it']]];
+    return [t('That\'s your {time} of {name} for today.', { time: span(n.minutes), name: esc(n.name) }), t('The limit you set. {time} so far.', { time: duration(n.secs) }), [['ok', t('Got it')]]];
   }
   return [
-    `You've been at it for ${duration(n.secs)}.`,
-    n.heavy ? `Lots of typing, too: ${n.kpm} keys a minute. Rest your hands for a few minutes?` : 'Stand up, stretch, look at something far away?',
-    [['break', 'Taking one'], ['snooze', 'Snooze 30 min'], ['today', 'Not today']],
+    t('You\'ve been at it for {time}.', { time: duration(n.secs) }),
+    n.heavy ? t('Lots of typing, too: {n} keys a minute. Rest your hands for a few minutes?', { n: n.kpm }) : t('Stand up, stretch, look at something far away?'),
+    [['break', t('Taking one||a break')], ['snooze', t('Snooze 30 min')], ['today', t('Not today')]],
   ];
 }
 
 async function main() {
+  await loadWords(() => invoke<string>('words'));
+  useWordFonts(lang);
   const n = await invoke<Nudge | null>('get_nudge');
   if (!n) return respond('ignored');
   document.documentElement.setAttribute('data-theme', n.era || 'dark');

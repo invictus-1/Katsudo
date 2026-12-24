@@ -13,6 +13,7 @@
 use super::{fmt_count, fmt_short, stat, Ctx, Stat};
 use crate::db::{self, THIS_PC};
 use crate::trouble::{no_import_dates, no_import_web, unnoted};
+use crate::words::{fill, key, tr};
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use rusqlite::{params, Connection};
@@ -185,26 +186,26 @@ impl Api {
                     let reset: i64 = r.header("X-RateLimit-Reset").and_then(|v| v.parse().ok()).unwrap_or(db::now_secs() + 60);
                     let wait = (reset - db::now_secs()).clamp(5, 3700);
                     if let Some(ctx) = ctx {
-                        ctx.report(&format!("WhatPulse's hourly request limit reached; continuing in {} min", (wait + 59) / 60), 0, 0)?;
+                        ctx.report(&fill("WhatPulse's hourly request limit reached; continuing in {n} min", &[("n", &((wait + 59) / 60))]), 0, 0)?;
                     }
                     std::thread::sleep(Duration::from_secs(wait as u64));
                 }
-                Err(ureq::Error::Status(401, _)) => return Err(unnoted("WhatPulse did not accept that API key. Create one at whatpulse.org/go/settings-api-keys and paste it in full.")),
-                Err(ureq::Error::Status(403, _)) => return Err(unnoted("WhatPulse refused access. The key may lack permission for this account.")),
-                Err(ureq::Error::Status(404, _)) => return Err(unnoted("WhatPulse has no user by that name. Use your WhatPulse username or user id.")),
+                Err(ureq::Error::Status(401, _)) => return Err(unnoted(tr("WhatPulse did not accept that API key. Create one at whatpulse.org/go/settings-api-keys and paste it in full."))),
+                Err(ureq::Error::Status(403, _)) => return Err(unnoted(tr("WhatPulse refused access. The key may lack permission for this account."))),
+                Err(ureq::Error::Status(404, _)) => return Err(unnoted(tr("WhatPulse has no user by that name. Use your WhatPulse username or user id."))),
                 Err(e @ ureq::Error::Status(..)) => {
                     no_import_web(&e);
                     let ureq::Error::Status(code, r) = e else { unreachable!() };
                     let body = r.into_string().unwrap_or_default();
-                    return Err(unnoted(format!("WhatPulse answered {code}: {}", body.chars().take(200).collect::<String>())));
+                    return Err(unnoted(fill("WhatPulse answered {code}: {answer}", &[("code", &code), ("answer", &body.chars().take(200).collect::<String>())])));
                 }
                 Err(e) => {
                     no_import_web(&e);
-                    return Err(unnoted(format!("Could not reach WhatPulse: {e}")));
+                    return Err(unnoted(fill("Could not reach WhatPulse: {error}", &[("error", &e)])));
                 }
             }
         }
-        Err(anyhow!("WhatPulse kept rate-limiting the import. Try again in an hour."))
+        Err(anyhow!(tr("WhatPulse kept rate-limiting the import. Try again in an hour.")))
     }
 }
 
@@ -340,10 +341,10 @@ pub fn scan(ours: &Connection, user: &str, token: &str) -> Result<AccountScan> {
         .collect::<Vec<_>>();
     let t = &u.totals;
     let stats = vec![
-        stat("Keys", fmt_short(t.keys.unwrap_or(0))),
-        stat("Clicks", fmt_short(t.clicks.unwrap_or(0))),
-        stat("Computers", fmt_count(computers.len() as i64)),
-        stat("Pulses", fmt_count(u.pulses.unwrap_or(0))),
+        stat(key("Keys"), fmt_short(t.keys.unwrap_or(0))),
+        stat(key("Clicks"), fmt_short(t.clicks.unwrap_or(0))),
+        stat(key("Computers"), fmt_count(computers.len() as i64)),
+        stat(key("Pulses"), fmt_count(u.pulses.unwrap_or(0))),
     ];
     Ok(AccountScan {
         username: u.username,
@@ -538,7 +539,7 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
     let api = Api::new(token)?;
     let chosen: Vec<&Choice> = choices.iter().filter(|c| c.role != "skip").collect();
     if chosen.is_empty() {
-        return Err(unnoted("Pick at least one computer to import."));
+        return Err(unnoted(tr("Pick at least one computer to import.")));
     }
 
     // What WhatPulse says each computer has, to check the import against.
@@ -557,7 +558,7 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
             ctx,
             user,
             computer: choice.computer_id,
-            phase: format!("Reading pulses from {} ({} of {})", choice.name, i + 1, chosen.len()),
+            phase: fill("Reading pulses from {name} ({n} of {total})", &[("name", &choice.name), ("n", &(i + 1)), ("total", &chosen.len())]),
             expected,
             seen: HashSet::new(),
             dated: Vec::new(),
@@ -587,7 +588,7 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
         fetched.push(dated);
     }
 
-    ctx.report("Writing your WhatPulse history", 0, 1)?;
+    ctx.report(tr("Writing your WhatPulse history"), 0, 1)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     // Replace any earlier account import.
     let old: Vec<i64> = tx.prepare("SELECT id FROM source WHERE kind = ?1")?.query_map([KIND], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -708,36 +709,36 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
             )?;
         }
         let mut pc_summary = vec![
-            stat("Pulses", format!("{} of {}", fmt_count(dated.len() as i64), fmt_count(rep_pulses))),
-            stat("Days", fmt_count(pc_days.len() as i64)),
-            stat("Keys", fmt_short(pc_keys)),
+            stat(key("Pulses"), format!("{} of {}", fmt_count(dated.len() as i64), fmt_count(rep_pulses))),
+            stat(key("Days"), fmt_count(pc_days.len() as i64)),
+            stat(key("Keys"), fmt_short(pc_keys)),
         ];
         if !skipped.is_empty() {
-            pc_summary.push(stat("Days already here", format!("{} ({} keys)", fmt_count(skipped.len() as i64), fmt_short(pc_skipped_keys))));
+            pc_summary.push(stat(key("Days already here"), format!("{} ({} keys)", fmt_count(skipped.len() as i64), fmt_short(pc_skipped_keys))));
         }
         summary_undated += undated[0];
         if undated[0] > 0 {
-            pc_summary.push(stat("Undated", format!("{} keys (all-time only)", fmt_short(undated[0]))));
+            pc_summary.push(stat(key("Undated"), format!("{} keys (all-time only)", fmt_short(undated[0]))));
         }
         if rep_keys > 0 && (pc_keys + pc_skipped_keys + undated[0] - rep_keys).abs() > rep_keys / 1000 {
-            pc_summary.push(stat("Keys WhatPulse reports", fmt_short(rep_keys)));
+            pc_summary.push(stat(key("Keys WhatPulse reports"), fmt_short(rep_keys)));
         }
         tx.execute("UPDATE source SET summary = ?1 WHERE id = ?2", params![serde_json::to_string(&pc_summary)?, source])?;
     }
 
     let mut summary = vec![
-        stat("Computers", fmt_count(chosen.len() as i64)),
-        stat("Pulses", fmt_count(summary_pulses as i64)),
-        stat("Days", fmt_count(summary_days.len() as i64)),
-        stat("Keys", fmt_short(summary_keys)),
+        stat(key("Computers"), fmt_count(chosen.len() as i64)),
+        stat(key("Pulses"), fmt_count(summary_pulses as i64)),
+        stat(key("Days"), fmt_count(summary_days.len() as i64)),
+        stat(key("Keys"), fmt_short(summary_keys)),
     ];
     if summary_undated > 0 {
-        summary.push(stat("Undated", format!("{} keys (all-time only)", fmt_short(summary_undated))));
+        summary.push(stat(key("Undated"), format!("{} keys (all-time only)", fmt_short(summary_undated))));
     }
     if skipped_days > 0 {
-        summary.push(stat("Days already here", fmt_count(skipped_days as i64)));
+        summary.push(stat(key("Days already here"), fmt_count(skipped_days as i64)));
     }
-    ctx.report("Saving", 1, 1)?;
+    ctx.report(tr("Saving"), 1, 1)?;
     tx.commit()?;
     Ok(summary)
 }

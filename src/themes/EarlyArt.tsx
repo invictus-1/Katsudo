@@ -1,6 +1,7 @@
 // Art for the eras before the computer: 1830 Ukiyo-e, 1889 Steampunk, 1958 Ramen shop.
 // Drawn here (SVG and CSS), animated in early.css with transform and opacity only.
 import { Hanko, NAME } from '../kanji';
+import { t } from '../words';
 
 // ---- 1830 Ukiyo-e: layered waves, a distant mountain and a red sun, as a woodblock print ----
 
@@ -92,7 +93,7 @@ export function SteamArt({ kps, peak }: { kps: number; peak: number }) {
           {Array.from({ length: 13 }, (_, i) => -120 + i * 20).map((a) => (
             <line key={a} className={a % 60 === 0 ? 'sp-tick is-major' : 'sp-tick'} x1="0" y1="-44" x2="0" y2={a % 60 === 0 ? -36 : -40} transform={`rotate(${a})`} />
           ))}
-          <text y="22" className="sp-gauge-label">KEYS/S</text>
+          <text y="22" className="sp-gauge-label">{t('KEYS/S||keys a second, very short')}</text>
           <line className="sp-needle" x1="0" y1="8" x2="0" y2="-40" style={{ transform: `rotate(${angle}deg)` }} />
           <circle r="5" className="sp-gauge-hub" />
         </g>
@@ -156,7 +157,7 @@ export function SteamWelcome() {
       <div className="wl-sp-plate">
         <div className="wl-sp-kanji">{NAME}</div>
         <div className="wl-sp-title">Katsudō</div>
-        <div className="wl-sp-est">Est. 1889 · Engine room</div>
+        <div className="wl-sp-est">{t('Est. 1889 · Engine room')}</div>
       </div>
       <div className="wl-sp-puffs">{[0, 1, 2, 3].map((i) => <i key={i} style={{ animationDelay: `${0.3 + i * 0.25}s` }} />)}</div>
     </div>
@@ -170,7 +171,7 @@ export function RamenWelcome() {
       <div className="wl-rm-sign">
         <div className="wl-rm-kanji">{NAME}</div>
         <div className="wl-rm-title">Katsudō</div>
-        <div className="wl-rm-sub">Open late</div>
+        <div className="wl-rm-sub">{t('Open late')}</div>
       </div>
       <div className="wl-rm-noren">
         <div className="wl-rm-half is-left"><span>活</span></div>

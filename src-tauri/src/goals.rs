@@ -8,6 +8,7 @@
 use crate::db::{self, LANE_APP, LANE_DOC};
 use crate::tracker::{self, Seg};
 use crate::{breaks, flow, queries, tags};
+use crate::words::{fill, tr};
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -54,11 +55,11 @@ pub struct View {
 pub fn parse(json: &str) -> Result<Vec<Goal>, String> {
     let goals: Vec<Goal> = serde_json::from_str(json).map_err(|e| e.to_string())?;
     if goals.len() > MAX {
-        return Err(format!("Up to {MAX} goals and limits."));
+        return Err(fill("Up to {n} goals and limits.", &[("n", &MAX)]));
     }
     let ok = |g: &Goal| matches!(g.kind.as_str(), "app" | "tag") && matches!(g.mode.as_str(), "goal" | "limit") && (1..=1440).contains(&g.minutes);
     if !goals.iter().all(ok) {
-        return Err("That goal isn't one Katsudō understands.".into());
+        return Err(tr("That goal isn't one Katsudō understands.").into());
     }
     Ok(goals)
 }

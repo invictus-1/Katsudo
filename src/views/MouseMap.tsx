@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { MouseMap } from '../api';
+import { t, tn } from '../words';
 
 export type MouseMetric = 'clicks' | 'moves';
 
@@ -93,12 +94,12 @@ function paint(cv: HTMLCanvasElement, width: number, map: MouseMap, metric: Mous
   map.screens.forEach((s, i) => {
     const x = (s.x / cell - minX) * k, y = (s.y / cell - minY) * k;
     g.strokeRect(x + 0.5, y + 0.5, (s.w / cell) * k - 1, (s.h / cell) * k - 1);
-    const label = `${i + 1}${s.primary ? ' · main' : ''}  ${s.w}×${s.h}`;
+    const label = `${i + 1}${s.primary ? ` · ${t('main||the main monitor')}` : ''}  ${s.w}×${s.h}`;
     const fill = g.fillStyle;
     g.fillStyle = css.getPropertyValue('--surface-000').trim();
     g.fillRect(x + 4 * dpr, y + 4 * dpr, g.measureText(label).width + 12 * dpr, 22 * dpr);
     g.fillStyle = fill;
-    g.fillText(`${i + 1}${s.primary ? ' · main' : ''}  ${s.w}×${s.h}`, x + 10 * dpr, y + 20 * dpr);
+    g.fillText(`${i + 1}${s.primary ? ` · ${t('main||the main monitor')}` : ''}  ${s.w}×${s.h}`, x + 10 * dpr, y + 20 * dpr);
   });
 }
 
@@ -125,7 +126,7 @@ export function MouseHeatmap({ map, metric }: { map: MouseMap; metric: MouseMetr
   }, [map, metric]);
   return (
     <div ref={wrap} className="mouse-map">
-      <canvas ref={canvas} role="img" aria-label={`Pointer ${metric === 'clicks' ? 'clicks' : 'movement'} heatmap across ${map.screens.length} screens`} />
+      <canvas ref={canvas} role="img" aria-label={metric === 'clicks' ? tn('Heatmap of clicks across {n} screens', map.screens.length) : tn('Heatmap of pointer movement across {n} screens', map.screens.length)} />
     </div>
   );
 }

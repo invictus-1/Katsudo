@@ -2,18 +2,19 @@ import { useState } from 'react';
 import { api, type DaySummary, type Undated } from '../api';
 import { CalendarHeatmap, KeyboardHeatmap, Panel, Segmented, StatTile } from '../ds/katsudo';
 import { formatCount, formatDuration, shiftDay, shortCount, todayIso, useData, weekdayMon0 } from '../lib';
-import { RANGE_OPTIONS, rangeDays, type RangeId } from './range';
+import { RANGE_OPTIONS, rangeDays, rangeName, type RangeId } from './range';
 import { LivePanel } from './Widgets';
 import { MouseHeatmap, type MouseMetric } from './MouseMap';
 import { HandsPanel } from './Hands';
 import { keyLabel } from '../hands';
+import { num, percent, t, tn } from '../words';
 
 type Metric = 'keys' | 'clicks' | 'active_secs';
 type Layout = 'compact' | 'tkl' | 'full';
 const LAYOUTS = [
   { value: 'compact', label: '60%' },
   { value: 'tkl', label: 'TKL' },
-  { value: 'full', label: 'Full' },
+  { value: 'full', label: t('Full||keyboard size') },
 ];
 const LAYOUT_KEY = 'katsudo.keyboard-layout';
 const ISO_KEY = 'katsudo.keyboard-iso';
@@ -31,14 +32,14 @@ function savedLayout(): Layout {
 }
 
 const MOUSE_METRICS = [
-  { value: 'clicks', label: 'Clicks' },
-  { value: 'moves', label: 'Movement' },
+  { value: 'clicks', label: t('Clicks') },
+  { value: 'moves', label: t('Movement||of the pointer') },
 ];
 
 const METRICS = [
-  { value: 'keys', label: 'Keys' },
-  { value: 'clicks', label: 'Clicks' },
-  { value: 'active_secs', label: 'Active time' },
+  { value: 'keys', label: t('Keys') },
+  { value: 'clicks', label: t('Clicks') },
+  { value: 'active_secs', label: t('Active time') },
 ];
 
 export function InputView({ firstDay, undated }: { firstDay: string | null; undated: Undated | null }) {
@@ -81,35 +82,34 @@ export function InputView({ firstDay, undated }: { firstDay: string | null; unda
   const extra = range === 'all' && undated && undated.keys + undated.clicks > 0 ? undated : null;
   const sum = (f: (d: DaySummary | Undated) => number) => (days.data ?? []).reduce((s, d) => s + f(d), extra ? f(extra) : 0);
   const fmt = (v: number) => (metric === 'active_secs' ? formatDuration(v) : `${formatCount(v)} ${metric}`);
-  const rangeLabel = RANGE_OPTIONS.find((r) => r.value === range)?.label.toLowerCase();
+  const rangeLabel = rangeName(range);
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="display-lg">Input</h1>
-          <p className="text-body">Counts only. Katsudō never records what you type.</p>
+          <h1 className="display-lg">{t('Input')}</h1>
+          <p className="text-body">{t('Counts only. Katsudō never records what you type.')}</p>
         </div>
-        <Segmented label="Range" options={RANGE_OPTIONS} value={range} onChange={(v) => setRange(v as RangeId)} />
+        <Segmented label={t('Range')} options={RANGE_OPTIONS} value={range} onChange={(v) => setRange(v as RangeId)} />
       </div>
       <div className="tiles">
-        <StatTile label={`Keys · ${rangeLabel}`} icon="keyboard" tone="cyan" value={shortCount(sum((d) => d.keys))} />
-        <StatTile label={`Clicks · ${rangeLabel}`} icon="mouse" tone="rose" value={shortCount(sum((d) => d.clicks))} />
-        <StatTile label={`Scrolls · ${rangeLabel}`} icon="mouse" tone="sky" value={shortCount(sum((d) => d.scrolls))} />
-        <StatTile label={`Pointer travel · ${rangeLabel}`} icon="mouse" tone="lime"
-          value={sum((d) => d.distance_m) >= 1000 ? (sum((d) => d.distance_m) / 1000).toFixed(1) : Math.round(sum((d) => d.distance_m)).toString()}
-          unit={sum((d) => d.distance_m) >= 1000 ? 'km' : 'm'} />
+        <StatTile label={`${t('Keys')} · ${rangeLabel}`} icon="keyboard" tone="cyan" value={shortCount(sum((d) => d.keys))} />
+        <StatTile label={`${t('Clicks')} · ${rangeLabel}`} icon="mouse" tone="rose" value={shortCount(sum((d) => d.clicks))} />
+        <StatTile label={`${t('Scrolls')} · ${rangeLabel}`} icon="mouse" tone="sky" value={shortCount(sum((d) => d.scrolls))} />
+        <StatTile label={`${t('Pointer travel')} · ${rangeLabel}`} icon="mouse" tone="lime"
+          value={sum((d) => d.distance_m) >= 1000 ? num(sum((d) => d.distance_m) / 1000, 1) : num(sum((d) => d.distance_m))}
+          unit={sum((d) => d.distance_m) >= 1000 ? t('km') : t('m||metres')} />
       </div>
       {extra && (
         <p className="tiles-note">
-          Includes {shortCount(extra.keys)} keys and {shortCount(extra.clicks)} clicks WhatPulse has only as lifetime totals,
-          with no dates. They count here but not on any day, calendar or chart.
+          {t('Includes {keys} keys and {clicks} clicks WhatPulse has only as lifetime totals, with no dates. They count here but not on any day, calendar or chart.', { keys: shortCount(extra.keys), clicks: shortCount(extra.clicks) })}
         </p>
       )}
       <div className="split-even">
         <LivePanel />
-        <Panel title="Last 52 weeks"
-          action={<Segmented size="sm" label="Metric" options={METRICS} value={metric} onChange={(v) => setMetric(v as Metric)} />}>
+        <Panel title={t('Last 52 weeks')}
+          action={<Segmented size="sm" label={t('Metric')} options={METRICS} value={metric} onChange={(v) => setMetric(v as Metric)} />}>
           {year.data && (
             <div className="scroll-x">
               <CalendarHeatmap values={year.data.map((d) => d[metric])} startWeekday={weekdayMon0(yearFrom)} format={fmt} />
@@ -117,53 +117,56 @@ export function InputView({ firstDay, undated }: { firstDay: string | null; unda
           )}
         </Panel>
       </div>
-      <Panel title={`Keyboard · ${appKb ? appKb.name : rangeLabel}`}
+      <Panel title={`${t('Keyboard')} · ${appKb ? appKb.name : rangeLabel}`}
         action={<div className="kb-actions">
-          <select className="kb-app" aria-label="Keyboard for one app" value={kbApp ?? ''} onChange={(e) => setKbApp(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">All apps</option>
+          <select className="kb-app" aria-label={t('Keyboard for one app')} value={kbApp ?? ''} onChange={(e) => setKbApp(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">{t('All apps')}</option>
             {(appKeys.data ?? []).map((a) => <option key={a.app_id} value={a.app_id}>{a.name} · {shortCount(a.total)}</option>)}
           </select>
-          <Segmented size="sm" label="Keyboard size" options={LAYOUTS} value={layout} onChange={(v) => setLayout(v as Layout)} />
-          <Segmented size="sm" label="Keyboard shape" options={SHAPES} value={iso ? 'iso' : 'ansi'} onChange={(v) => setIso(v === 'iso')} />
+          <Segmented size="sm" label={t('Keyboard size')} options={LAYOUTS} value={layout} onChange={(v) => setLayout(v as Layout)} />
+          <Segmented size="sm" label={t('Keyboard shape')} options={SHAPES} value={iso ? 'iso' : 'ansi'} onChange={(v) => setIso(v === 'iso')} />
         </div>}>
         {kbCounts && Object.keys(kbCounts).length ? (
           <>
             <div className="scroll-x">
-              <KeyboardHeatmap counts={kbCounts} layout={layout} iso={iso} map={keyMap} label={`Key presses${appKb ? ` in ${appKb.name}` : ''}, ${rangeLabel}`} />
+              <KeyboardHeatmap counts={kbCounts} layout={layout} iso={iso} map={keyMap} label={appKb ? t('Key presses in {app}, {range}', { app: appKb.name, range: rangeLabel }) : t('Key presses, {range}', { range: rangeLabel })} />
             </div>
             {appKb && (
               <p className="text-small faint kb-top">
-                Most pressed in {appKb.name}: {topKeys.map(([k, n]) => `${keyLabel(k)} ${shortCount(n)}`).join(' · ')}
-                {' '}· {formatCount(appKb.total)} presses, {Math.round((appKb.total / Math.max(1, Object.values(keys.data ?? {}).reduce((a, b) => a + b, 0))) * 100)}% of all
+                {t('Most pressed in {app}: {keys} · {n} presses, {percent} of all', {
+                  app: appKb.name, keys: topKeys.map(([k, n]) => `${keyLabel(k)} ${shortCount(n)}`).join(' · '), n: formatCount(appKb.total),
+                  percent: percent(appKb.total / Math.max(1, Object.values(keys.data ?? {}).reduce((a, b) => a + b, 0))),
+                })}
               </p>
             )}
           </>
         ) : (
-          <p className="muted">No key presses recorded in this range.</p>
+          <p className="muted">{t('No key presses recorded in this range.')}</p>
         )}
         {!appKeys.data?.length && keys.data && Object.keys(keys.data).length > 0 && (
-          <p className="text-small faint kb-top">Keyboards per app start with 0.17: they fill in as you type.</p>
+          <p className="text-small faint kb-top">{t('Keyboards per app start with 0.17: they fill in as you type.')}</p>
         )}
       </Panel>
       {keys.data && Object.keys(keys.data).length > 0 && (
         <HandsPanel keys={keys.data} apps={appKeys.data ?? []} label={rangeLabel ?? ''} keyMap={keyMap}
           clicks={(days.data ?? []).reduce((s, d) => s + d.clicks, 0)} scrolls={(days.data ?? []).reduce((s, d) => s + d.scrolls, 0)} />
       )}
-      <Panel title={`Mouse · ${rangeLabel}`}
-        action={<Segmented size="sm" label="Mouse heatmap" options={MOUSE_METRICS} value={mouseMetric} onChange={(v) => setMouseMetric(v as MouseMetric)} />}>
+      <Panel title={`${t('Mouse')} · ${rangeLabel}`}
+        action={<Segmented size="sm" label={t('Mouse heatmap')} options={MOUSE_METRICS} value={mouseMetric} onChange={(v) => setMouseMetric(v as MouseMetric)} />}>
         {mouse.data && mouseTotal > 0 ? (
           <>
             <MouseHeatmap map={mouse.data} metric={mouseMetric} />
             <p className="text-small faint mouse-note">
               {mouseMetric === 'clicks'
-                ? `${formatCount(mouseTotal)} clicks placed. Any imported from WhatPulse are fitted to your monitors as they are now.`
-                : 'Where the pointer travels: each 32-pixel square counts how often the pointer passed into it.'}
+                ? tn('{n} clicks placed. Any imported from WhatPulse are fitted to your monitors as they are now.', mouseTotal)
+                : t('Where the pointer travels: each 32-pixel square counts how often the pointer passed into it.')}
             </p>
           </>
         ) : (
           <p className="muted">
-            {mouseMetric === 'clicks' ? 'No clicks placed in this range yet.' : 'No pointer movement mapped in this range yet.'} Katsudō maps clicks and
-            movement from 0.5.1 on; import your WhatPulse database again to add its last three months of clicks.
+            {mouseMetric === 'clicks'
+              ? t('No clicks placed in this range yet. Katsudō maps clicks and movement from 0.5.1 on; import your WhatPulse database again to add its last three months of clicks.')
+              : t('No pointer movement mapped in this range yet. Katsudō maps clicks and movement from 0.5.1 on; import your WhatPulse database again to add its last three months of clicks.')}
           </p>
         )}
       </Panel>

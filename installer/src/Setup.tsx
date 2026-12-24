@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Switch } from '../../src/ds/katsudo';
 import { LanesArt, SynthwaveArt } from '../../src/themes/Hero';
+import { num, t } from '../../src/words';
 
 type Era = 'phosphor' | 'arcade' | 'synthwave' | 'beige' | 'dark';
 type Screen = 'intro' | 'options' | 'working' | 'done' | 'error';
@@ -27,10 +28,10 @@ const ERA_NAME: Record<Era, string> = {
   arcade: '1984 · Arcade',
   synthwave: '1986 · Synthwave',
   beige: '1996 · Beige Box',
-  dark: 'Now · Night shift',
+  dark: `${t('Now||the era of today')} · Night shift`,
 };
 
-const TAGLINE = 'Every hour and every keystroke, kept on your own machine.';
+const TAGLINE = t('Every hour and every keystroke, kept on your own machine.');
 
 /** Eases the shown progress towards the real one, never faster than full in `minMs`. */
 function useSmooth(target: number, minMs: number) {
@@ -104,12 +105,12 @@ export function Setup() {
   };
   const finish = () => (!uninstalling && opts.launch ? invoke('launch_app', { dir: opts.dir }) : invoke('quit'));
   const chooseDir = async () => {
-    const picked = await open({ directory: true, title: 'Install Katsudō in' });
+    const picked = await open({ directory: true, title: t('Install Katsudō in') });
     if (typeof picked !== 'string') return;
     // Only real folders on a drive or network share; the picker can return virtual places
     // ("This PC", libraries) that Windows can't create files in.
     if (!/^([A-Za-z]:\\|\\\\[^\\]+\\)/.test(picked)) {
-      setDirError(`"${picked}" isn't a folder Katsudō can be installed in. Pick a folder on a drive, like ${info?.dir}.`);
+      setDirError(t('"{folder}" isn\'t a folder Katsudō can be installed in. Pick a folder on a drive, like {example}.', { folder: picked, example: info?.dir ?? '' }));
       return;
     }
     setDirError('');
@@ -117,14 +118,14 @@ export function Setup() {
     setOpts({ ...opts, dir: /\\Katsudo$/i.test(base) ? base : `${base}\\Katsudo` });
   };
 
-  const verb = uninstalling ? 'Uninstall' : upgrading ? 'Update' : 'Install';
+  const verb = uninstalling ? t('Uninstall||button') : upgrading ? t('Update||button') : t('Install||button');
 
   return (
     <div className={`setup era-${era} screen-${screen}`} style={{ ['--p' as string]: shown }}>
       <header className="titlebar" data-tauri-drag-region>
-        <span className="titlebar-name" data-tauri-drag-region>Katsudō {uninstalling ? 'Uninstall' : 'Setup'} · {ERA_NAME[era]}</span>
-        <button type="button" aria-label="Minimise" onClick={() => getCurrentWindow().minimize()}>–</button>
-        <button type="button" aria-label="Close" disabled={screen === 'working'} onClick={() => invoke('quit')}>×</button>
+        <span className="titlebar-name" data-tauri-drag-region>{uninstalling ? t('Katsudō Uninstall||a window\'s title') : t('Katsudō Setup||a window\'s title')} · {ERA_NAME[era]}</span>
+        <button type="button" aria-label={t('Minimise')} onClick={() => getCurrentWindow().minimize()}>–</button>
+        <button type="button" aria-label={t('Close')} disabled={screen === 'working'} onClick={() => invoke('quit')}>×</button>
       </header>
 
       <main className="stage">
@@ -133,58 +134,58 @@ export function Setup() {
         {screen === 'intro' && (
           <section className="card intro">
             <EraTitle era={era} />
-            <p className="tagline">{uninstalling ? 'Remove Katsudō from this computer.' : TAGLINE}</p>
+            <p className="tagline">{uninstalling ? t('Remove Katsudō from this computer.') : TAGLINE}</p>
             <p className="meta">
               {uninstalling
-                ? `Installed in ${info.dir}`
+                ? t('Installed in {folder}', { folder: info.dir })
                 : upgrading
-                  ? `Update ${info.existing_version} → ${info.version}. Your data stays exactly where it is.`
-                  : `Version ${info.version} · ${info.size_mb.toFixed(1)} MB · installs for you only, no admin needed`}
-              {info.running && !uninstalling ? ' · Katsudō will save and close first.' : ''}
+                  ? t('Update {from} → {to}. Your data stays exactly where it is.', { from: info.existing_version ?? '', to: info.version })
+                  : t('Version {version} · {size} MB · installs for you only, no admin needed', { version: info.version, size: num(info.size_mb, 1) })}
+              {info.running && !uninstalling ? ` · ${t('Katsudō will save and close first.')}` : ''}
             </p>
             {uninstalling && (
               <div className="opts">
-                <Switch defaultChecked={false} label="Also delete my data"
-                  hint="Your database and backups. Off: they stay, ready for a reinstall."
+                <Switch defaultChecked={false} label={t('Also delete my data')}
+                  hint={t('Your database and backups. Off: they stay, ready for a reinstall.')}
                   onChange={(v) => setOpts({ ...opts, removeData: v })} />
               </div>
             )}
             <div className="actions">
               <EraButton era={era} primary onClick={start}>{verb}</EraButton>
-              {!uninstalling && <EraButton era={era} onClick={() => setScreen('options')}>Options</EraButton>}
-              {uninstalling && <EraButton era={era} onClick={() => invoke('quit')}>Keep it</EraButton>}
+              {!uninstalling && <EraButton era={era} onClick={() => setScreen('options')}>{t('Options')}</EraButton>}
+              {uninstalling && <EraButton era={era} onClick={() => invoke('quit')}>{t('Keep it')}</EraButton>}
             </div>
           </section>
         )}
 
         {screen === 'options' && (
           <section className="card options">
-            <h2 className="card-title">Options</h2>
+            <h2 className="card-title">{t('Options')}</h2>
             <div className="field">
-              <span className="field-label">Install to</span>
+              <span className="field-label">{t('Install to')}</span>
               <div className="field-row">
                 <code className="path">{opts.dir}</code>
-                <EraButton era={era} onClick={chooseDir}>Change…</EraButton>
+                <EraButton era={era} onClick={chooseDir}>{t('Change…')}</EraButton>
               </div>
               {dirError && <p className="meta dir-error">{dirError}</p>}
             </div>
             <div className="opts">
-              <Switch defaultChecked={opts.autostart} label="Start with Windows" hint="Opens in the tray when you sign in."
+              <Switch defaultChecked={opts.autostart} label={t('Start with Windows')} hint={t('Opens in the tray when you sign in.')}
                 onChange={(v) => setOpts({ ...opts, autostart: v })} />
-              <Switch defaultChecked={opts.desktop} label="Desktop shortcut" hint="A Start menu shortcut is always added."
+              <Switch defaultChecked={opts.desktop} label={t('Desktop shortcut')} hint={t('A Start menu shortcut is always added.')}
                 onChange={(v) => setOpts({ ...opts, desktop: v })} />
-              <Switch defaultChecked={opts.counter} label="Count in apps run as administrator"
-                hint="Many games run that way and hide their keys. Adds a small counter; Windows asks once, and antivirus programs may too."
+              <Switch defaultChecked={opts.counter} label={t('Count in apps run as administrator')}
+                hint={t('Many games run that way and hide their keys. Adds a small counter; Windows asks once, and antivirus programs may too.')}
                 onChange={(v) => setOpts({ ...opts, counter: v })} />
               {!upgrading && (
-                <Switch defaultChecked={opts.keepEra} label={`Keep ${ERA_NAME[era]} as Katsudō's look`}
-                  hint="Off: Katsudō opens in Night shift. Change it any time in Settings."
+                <Switch defaultChecked={opts.keepEra} label={t('Keep {era} as Katsudō\'s look', { era: ERA_NAME[era] })}
+                  hint={t('Off: Katsudō opens in Night shift. Change it any time in Settings.')}
                   onChange={(v) => setOpts({ ...opts, keepEra: v })} />
               )}
             </div>
             <div className="actions">
               <EraButton era={era} primary onClick={start}>{verb}</EraButton>
-              <EraButton era={era} onClick={() => setScreen('intro')}>Back</EraButton>
+              <EraButton era={era} onClick={() => setScreen('intro')}>{t('Back')}</EraButton>
             </div>
           </section>
         )}
@@ -196,31 +197,31 @@ export function Setup() {
             <EraTitle era={era} done uninstalling={uninstalling} />
             <p className="tagline">
               {uninstalling
-                ? note ? 'Katsudō is uninstalled, but not everything could go.'
-                : opts.removeData ? 'Katsudō and its data are gone.' : 'Katsudō is gone. Your data is still here if you come back.'
-                : upgrading ? `Updated to ${info.version}.` : 'Installed. It lives in your tray and in the Start menu.'}
+                ? note ? t('Katsudō is uninstalled, but not everything could go.')
+                : opts.removeData ? t('Katsudō and its data are gone.') : t('Katsudō is gone. Your data is still here if you come back.')
+                : upgrading ? t('Updated to {version}.', { version: info.version }) : t('Installed. It lives in your tray and in the Start menu.')}
             </p>
             {note && <p className="meta">{note}</p>}
             {!uninstalling && (
               <div className="opts">
-                <Switch defaultChecked={opts.launch} label="Open Katsudō now" onChange={(v) => setOpts({ ...opts, launch: v })} />
+                <Switch defaultChecked={opts.launch} label={t('Open Katsudō now')} onChange={(v) => setOpts({ ...opts, launch: v })} />
               </div>
             )}
             <div className="actions">
-              <EraButton era={era} primary onClick={finish}>{uninstalling ? 'Close' : 'Finish'}</EraButton>
+              <EraButton era={era} primary onClick={finish}>{uninstalling ? t('Close') : t('Finish')}</EraButton>
             </div>
           </section>
         )}
 
         {screen === 'error' && (
           <section className="card error-card">
-            <h2 className="card-title">That didn't work</h2>
+            <h2 className="card-title">{t('That didn\'t work')}</h2>
             <p className="tagline">{error}</p>
-            <p className="meta">{uninstalling ? 'Your data may still be there.' : 'Nothing you had was changed.'} The steps are in %TEMP%\katsudo-setup.log.</p>
+            <p className="meta">{uninstalling ? t('Your data may still be there. The steps are in %TEMP%\\katsudo-setup.log.') : t('Nothing you had was changed. The steps are in %TEMP%\\katsudo-setup.log.')}</p>
             <div className="actions">
-              <EraButton era={era} primary onClick={start}>Try again</EraButton>
-              <EraButton era={era} onClick={() => setScreen('options')}>Options</EraButton>
-              <EraButton era={era} onClick={() => invoke('quit')}>Close</EraButton>
+              <EraButton era={era} primary onClick={start}>{t('Try again')}</EraButton>
+              <EraButton era={era} onClick={() => setScreen('options')}>{t('Options')}</EraButton>
+              <EraButton era={era} onClick={() => invoke('quit')}>{t('Close')}</EraButton>
             </div>
           </section>
         )}
@@ -232,10 +233,10 @@ export function Setup() {
 // ---- pieces ---------------------------------------------------------------------------
 
 function EraTitle({ era, done, uninstalling }: { era: Era; done?: boolean; uninstalling?: boolean }) {
-  const word = done ? (uninstalling ? 'Goodbye' : era === 'arcade' ? 'Stage clear' : 'Ready') : 'Katsudō';
+  const word = done ? (uninstalling ? t('Goodbye') : era === 'arcade' ? t('Stage clear') : t('Ready||setup is done')) : 'Katsudō';
   return (
     <h1 className={`era-title${done ? ' is-done' : ''}`}>
-      {era === 'phosphor' && <span className="prompt">&gt; </span>}
+      {era === 'phosphor' && <span className="prompt">&gt;  </span>}
       {word}
       {era === 'phosphor' && <span className="ph-cursor">█</span>}
     </h1>
@@ -261,7 +262,7 @@ function Backdrop({ era, progress }: { era: Era; progress: number }) {
       )}
       {era === 'beige' && (
         <div className="bx-desk">
-          {['My Computer', 'Keys', 'Clicks', 'Backups'].map((n) => <div key={n} className="bx-icon"><i /><span>{n}</span></div>)}
+          {[t('My Computer'), t('Keys'), t('Clicks'), t('Backups')].map((n) => <div key={n} className="bx-icon"><i /><span>{n}</span></div>)}
         </div>
       )}
       {era === 'phosphor' && <div className="ph-glow" style={{ opacity: 0.35 + progress * 0.65 }} />}
@@ -271,8 +272,8 @@ function Backdrop({ era, progress }: { era: Era; progress: number }) {
 
 function Progress({ era, pct, log, uninstalling }: { era: Era; pct: number; log: string[]; uninstalling: boolean }) {
   const p = Math.round(pct * 100);
-  const doing = uninstalling ? 'Removing' : 'Installing';
-  const last = log[log.length - 1] ?? 'starting';
+  const doing = uninstalling ? t('Removing') : t('Installing');
+  const last = log[log.length - 1] ?? t('starting');
   if (era === 'phosphor') {
     const width = 36;
     const filled = Math.round(pct * width);
@@ -290,7 +291,7 @@ function Progress({ era, pct, log, uninstalling }: { era: Era; pct: number; log:
   if (era === 'arcade') {
     return (
       <section className="card arcade-progress">
-        <div className="ar-stage">{uninstalling ? 'GAME OVER?' : 'STAGE 1 · LOADING'}</div>
+        <div className="ar-stage">{uninstalling ? 'GAME OVER?' : t('STAGE 1 · LOADING')}</div>
         <div className="ar-bar">{Array.from({ length: 24 }, (_, i) => <i key={i} className={i < Math.round(pct * 24) ? 'on' : ''} />)}</div>
         <div className="ar-score">SCORE {String(Math.round(pct * 999_999)).padStart(6, '0')}</div>
         <div className="ar-log">{last.toUpperCase()}</div>
@@ -300,12 +301,12 @@ function Progress({ era, pct, log, uninstalling }: { era: Era; pct: number; log:
   if (era === 'beige') {
     return (
       <section className="bx-window bx-setup">
-        <div className="bx-title"><span>{doing} Katsudō</span><b>×</b></div>
+        <div className="bx-title"><span>{uninstalling ? t('Removing Katsudō') : t('Installing Katsudō')}</span><b>×</b></div>
         <div className="bx-body">
           <div className="bx-big">{doing}…</div>
           <div>{last}</div>
           <div className="bx-progress">{Array.from({ length: 30 }, (_, i) => <i key={i} className={i < Math.round(pct * 30) ? 'on' : ''} />)}</div>
-          <div className="bx-small">{pct < 1 ? 'Time remaining: a few seconds' : 'Finishing up'}</div>
+          <div className="bx-small">{pct < 1 ? t('Time remaining: a few seconds') : t('Finishing up')}</div>
         </div>
       </section>
     );

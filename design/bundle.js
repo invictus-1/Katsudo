@@ -14,8 +14,18 @@
     return o;
   }
 
+  // ---- words ---------------------------------------------------------------
+  // English, unless the app says how else (`speak`): its texts, numbers and lengths of time.
+  var say = { t: function (k) { return k.split('||')[0]; } };
+  function speak(words) { Object.assign(say, words); }
+  function t(k) { return say.t(k); }
+  // Marks a text that is translated where it's shown.
+  function key(k) { return k; }
+  function percent(v) { return say.num ? say.t('{n}%', { n: say.num(v) }) : v + '%'; }
+
   // ---- formatting -------------------------------------------------------
   function formatDuration(sec) {
+    if (say.duration) return say.duration(sec);
     sec = Math.max(0, Math.round(sec || 0));
     var hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
     if (hh) return hh + 'h ' + (mm < 10 ? '0' : '') + mm + 'm';
@@ -28,6 +38,7 @@
     return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
   }
   function formatCount(n) {
+    if (say.num) return say.num(Math.round(n || 0));
     return Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
@@ -147,7 +158,7 @@
     return h('div', { className: cx('kt-meter', p.className) },
       (p.label || p.valueText !== false) ? h('div', { className: 'kt-meter-head' },
         h('span', { className: 'kt-label' }, p.label || ''),
-        p.valueText !== false ? h('span', { className: 'data-sm kt-muted' }, p.valueText || Math.round(v * 100) + '%') : null) : null,
+        p.valueText !== false ? h('span', { className: 'data-sm kt-muted' }, p.valueText || percent(Math.round(v * 100))) : null) : null,
       h('div', {
         className: 'kt-meter-track', role: 'progressbar', 'aria-label': p.label,
         'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v * 100)
@@ -229,7 +240,7 @@
     var fmt = p.format || formatCount;
     return h('div', { className: cx('kt-cal', p.className) },
       h('div', { className: 'kt-cal-body' },
-        h('div', { className: 'kt-cal-days data-sm' }, ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'].map(function (d, i) { return h('span', { key: i }, d); })),
+        h('div', { className: 'kt-cal-days data-sm' }, (say.weekdays ? say.weekdays() : ['Mon', '', 'Wed', '', 'Fri', '', 'Sun']).map(function (d, i) { return i % 2 ? '' : d; }).map(function (d, i) { return h('span', { key: i }, d); })),
         h('div', { className: 'kt-cal-grid' }, weeks.map(function (w, wi) {
           return h('div', { key: wi, className: 'kt-cal-week' }, w.map(function (v, di) {
             return v === null
@@ -238,9 +249,9 @@
           }));
         }))),
       p.legend !== false ? h('div', { className: 'kt-cal-legend data-sm' },
-        h('span', null, 'Less'),
+        h('span', null, t('Less||colours of a calendar')),
         [0, 1, 2, 3, 4].map(function (l) { return h('span', { key: l, className: 'kt-cal-cell kt-heat-' + l }); }),
-        h('span', null, 'More')) : null);
+        h('span', null, t('More||colours of a calendar'))) : null);
   }
 
   // Keyboard geometry in key units (1u = one letter key). Each key: [label, id, width, tip].
@@ -278,12 +289,16 @@
     ['1', 'num1', 0, 4], ['2', 'num2', 1, 4], ['3', 'num3', 2, 4], ['Enter', 'numenter', 3, 4, 1, 2],
     ['0', 'num0', 0, 5, 2, 1], ['.', 'num.', 2, 5]
   ];
+  // Those that are words: on the keys themselves, and in full.
+  [key('Bksp||on a key'), key('Caps||on a key'), key('Enter||on a key'), key('Shift||on a key'), key('Ctrl||on a key'), key('Win||on a key'), key('Menu||on a key'),
+    key('PrtSc||on a key'), key('ScrLk||on a key'), key('Pause||on a key'), key('Ins||on a key'), key('Del||on a key'), key('Home||on a key'), key('End||on a key'),
+    key('PgUp||on a key'), key('PgDn||on a key'), key('Num||on a key'), key('Escape||key'), key('Windows||key')];
   var KB_WIDTH = { compact: 15, tkl: 18.5, full: 23 };
 
   function kbKeys(layout, iso) {
     var keys = [];
     function put(label, id, x, row, w, hgt, tip) {
-      keys.push({ label: label, id: id || label.toLowerCase(), x: x, row: row, w: w || 1, h: hgt || 1, tip: tip || label || 'Space' });
+      keys.push({ label: label, id: id || label.toLowerCase(), x: x, row: row, w: w || 1, h: hgt || 1, tip: t((tip || label || 'Space') + '||key') });
     }
     if (layout !== 'compact') {
       var fx = 0;
@@ -308,7 +323,7 @@
     for (var k in counts) if (counts[k] > max) max = counts[k];
     var compact = layout === 'compact';
     var rows = compact ? 'repeat(5, var(--kt-kb-row))' : 'var(--kt-kb-row) var(--kt-kb-fgap) repeat(5, var(--kt-kb-row))';
-    return h('div', { className: cx('kt-kb', 'kt-kb-' + layout, p.className), role: 'group', 'aria-label': p.label || 'Keyboard heatmap' },
+    return h('div', { className: cx('kt-kb', 'kt-kb-' + layout, p.className), role: 'group', 'aria-label': p.label || t('Keyboard heatmap') },
       h('div', { className: 'kt-kb-rows', style: { '--kt-kb-units': units, gridTemplateColumns: 'repeat(' + units * 4 + ', 1fr)', gridTemplateRows: rows } },
         kbKeys(layout, p.iso).map(function (key, i) {
           // On other layouts a position types another key: count that one, show its legend.
@@ -322,7 +337,7 @@
             key: i, className: cx('kt-kb-key', 'kt-heat-' + lv, 'data-sm', top && 'is-top'),
             style: { gridColumn: (Math.round(key.x * 4) + 1) + ' / span ' + Math.round(key.w * 4), gridRow: row + ' / span ' + key.h },
             'data-tip': tip + ' \u00b7 ' + formatCount(n), role: 'img', 'aria-label': tip + ': ' + formatCount(n)
-          }, label);
+          }, m && m[1] ? label : t(label + '||on a key'));
         })));
   }
 
@@ -343,18 +358,18 @@
 
   // ---- Import ---------------------------------------------------------------
   var SOURCES = {
-    manictime: { name: 'ManicTime', mono: 'MT', tone: 'amber', hint: 'ManicTime data folder or backup' },
-    whatpulse: { name: 'WhatPulse', mono: 'WP', tone: 'cyan', hint: 'WhatPulse database (whatpulse.db)' },
-    csv: { name: 'CSV file', mono: 'CSV', tone: 'sky', hint: 'Exported timeline or pulse history' },
-    katsudo: { name: 'Another PC', mono: 'PC', tone: 'rose', hint: 'Katsudō database exported from your other PC' }
+    manictime: { name: 'ManicTime', mono: 'MT', tone: 'amber', hint: key('ManicTime data folder or backup') },
+    whatpulse: { name: 'WhatPulse', mono: 'WP', tone: 'cyan', hint: key('WhatPulse database (whatpulse.db)') },
+    csv: { name: key('CSV file'), mono: 'CSV', tone: 'sky', hint: key('Exported timeline or pulse history') },
+    katsudo: { name: key('Another PC'), mono: 'PC', tone: 'rose', hint: key('Katsudō database exported from your other PC') }
   };
   var STATUS = {
-    idle: { tone: 'neutral', label: 'Not started' },
-    scanning: { tone: 'neutral', label: 'Scanning' },
-    ready: { tone: 'cyan', label: 'Ready' },
-    importing: { tone: 'amber', label: 'Importing' },
-    done: { tone: 'success', label: 'Imported' },
-    error: { tone: 'danger', label: 'Failed' }
+    idle: { tone: 'neutral', label: key('Not started') },
+    scanning: { tone: 'neutral', label: key('Scanning') },
+    ready: { tone: 'cyan', label: key('Ready||a source, to be imported') },
+    importing: { tone: 'amber', label: key('Importing') },
+    done: { tone: 'success', label: key('Imported') },
+    error: { tone: 'danger', label: key('Failed') }
   };
 
   function ImportSource(p) {
@@ -365,11 +380,11 @@
       h('div', { className: 'kt-import-top' },
         h('span', { className: 'kt-import-mono kt-fill-' + src.tone, 'aria-hidden': true }, src.mono),
         h('div', { className: 'kt-import-id' },
-          h('div', { className: 'kt-import-name' }, p.name || src.name),
-          h('div', { className: 'kt-import-file data-sm' }, p.file || src.hint)),
-        h(Badge, { tone: st.tone, dot: true }, st.label)),
+          h('div', { className: 'kt-import-name' }, p.name || t(src.name)),
+          h('div', { className: 'kt-import-file data-sm' }, p.file || (src.hint && t(src.hint)))),
+        h(Badge, { tone: st.tone, dot: true }, t(st.label))),
       status === 'importing'
-        ? h(Meter, { value: p.progress || 0, label: p.detail || 'Importing', tone: src.tone })
+        ? h(Meter, { value: p.progress || 0, label: p.detail || t('Importing'), tone: src.tone })
         : (p.detail ? h('p', { className: cx('kt-import-detail', status === 'error' && 'is-error') }, status === 'error' ? h(Icon, { name: 'alert', size: 14 }) : null, p.detail) : null),
       p.stats ? h('dl', { className: 'kt-import-stats' }, p.stats.map(function (s, i) {
         return h('div', { key: i }, h('dt', { className: 'kt-label' }, s.label), h('dd', { className: 'data-md' }, s.value));
@@ -394,7 +409,7 @@
     var paused = p.tracking === false;
     return h('footer', { className: cx('kt-status', p.className) },
       h('span', { className: cx('kt-status-rec', paused && 'is-paused') },
-        h('span', { className: 'kt-status-dot', 'aria-hidden': true }), paused ? 'Paused' : 'Tracking'),
+        h('span', { className: 'kt-status-dot', 'aria-hidden': true }), paused ? t('Paused') : t('Tracking||what Katsudō is doing')),
       (p.items || []).map(function (it, i) {
         return h('span', { key: i, className: 'kt-status-item' }, it.icon ? h(Icon, { name: it.icon, size: 12 }) : null, it.label);
       }),
@@ -407,6 +422,6 @@
     StatTile: StatTile, Sparkline: Sparkline, Timeline: Timeline, CalendarHeatmap: CalendarHeatmap,
     KeyboardHeatmap: KeyboardHeatmap, UsageList: UsageList, ImportSource: ImportSource,
     NavItem: NavItem, StatusBar: StatusBar,
-    formatDuration: formatDuration, formatClock: formatClock, formatCount: formatCount
+    speak: speak, formatDuration: formatDuration, formatClock: formatClock, formatCount: formatCount
   });
 })();

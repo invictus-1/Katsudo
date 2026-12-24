@@ -1,6 +1,6 @@
 /* The break nudge window: a transparent window holding one card, in the current era. */
 html, body.nudge-body { margin: 0; height: 100%; background: transparent !important; overflow: hidden; }
-#nudge { position: absolute; inset: 6px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start;
+#nudge { position: absolute; inset: auto 6px 6px; min-height: 138px; max-height: calc(100% - 12px); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start;
   padding: 16px 16px 18px; box-sizing: border-box; background: var(--surface-100); color: var(--ink);
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg, 10px); box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
   font-family: var(--font-sans); opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .25s ease; }

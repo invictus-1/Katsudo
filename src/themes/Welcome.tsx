@@ -6,6 +6,7 @@ import { Hanko, NAME } from '../kanji';
 import { RamenWelcome, SteamWelcome, UkiyoeWelcome } from './EarlyArt';
 import { AnimeWelcome, CyberWelcome, SignalWelcome, StarshipWelcome, VaporWelcome } from './FutureArt';
 import { RoninWelcome } from './RoninArt';
+import { t } from '../words';
 
 const DURATION: Record<ThemeId, number> = { ukiyoe: 2300, steampunk: 2000, ramen: 2000, anime: 1900, cyberpunk: 2100, starship: 1900, signal: 2200, vapor: 1500, vapornight: 1500, ronin: 2200, phosphor: 2200, arcade: 1900, synthwave: 2200, beige: 1900, dark: 1300, light: 1300 };
 
@@ -47,14 +48,14 @@ export function Welcome({ theme, enabled }: { theme: ThemeId; enabled: boolean }
   useEffect(() => {
     if (phase === 'play') {
       const skip = () => setPhase('out');
-      const t = setTimeout(skip, DURATION[theme]);
+      const wait = setTimeout(skip, DURATION[theme]);
       window.addEventListener('keydown', skip);
       window.addEventListener('pointerdown', skip);
-      return () => { clearTimeout(t); window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip); };
+      return () => { clearTimeout(wait); window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip); };
     }
     if (phase === 'out') {
-      const t = setTimeout(() => setPhase('done'), 350);
-      return () => clearTimeout(t);
+      const wait = setTimeout(() => setPhase('done'), 350);
+      return () => clearTimeout(wait);
     }
   }, [phase, theme]);
 
@@ -74,7 +75,7 @@ export function Welcome({ theme, enabled }: { theme: ThemeId; enabled: boolean }
         <div className="wl-arcade">
           <div className="wl-arcade-kanji">{NAME}</div>
           <div className="wl-arcade-title">KATSUDŌ</div>
-          <div className="wl-arcade-blink">PRESS ANY KEY</div>
+          <div className="wl-arcade-blink">{t('PRESS ANY KEY')}</div>
           <div className="wl-arcade-credit">CREDIT 01</div>
         </div>
       )}
@@ -89,10 +90,10 @@ export function Welcome({ theme, enabled }: { theme: ThemeId; enabled: boolean }
       {theme === 'beige' && (
         <div className="wl-bx">
           <div className="bx-window">
-            <div className="bx-title"><span>Katsudō Setup</span><b>×</b></div>
+            <div className="bx-title"><span>{t('Katsudō Setup||a window\'s title')}</span><b>×</b></div>
             <div className="bx-body">
               <div className="wl-bx-name"><Hanko className="wl-bx-hanko" />Katsudō</div>
-              <div>Starting up, please wait…</div>
+              <div>{t('Starting up, please wait…')}</div>
               <div className="bx-progress wl-bx-progress">{Array.from({ length: 24 }, (_, i) => <i key={i} style={{ animationDelay: `${i * 0.05}s` }} />)}</div>
             </div>
           </div>

@@ -3,16 +3,17 @@
 // You can set a map per app (games use the gaming map) and move any key to the finger you
 // really use. Mouse clicks go to the index finger of the hand on the mouse, scrolls to its
 // middle finger. Only counts are used, never the order of keys.
+import { t } from './words';
 
 export type Finger = 'lp' | 'lr' | 'lm' | 'li' | 'lt' | 'rt' | 'ri' | 'rm' | 'rr' | 'rp';
 export type Preset = 'typing' | 'gaming';
 export type Hand = 'left' | 'right';
 
-export const FINGERS: { id: Finger; name: string; hand: Hand }[] = [
-  { id: 'lp', name: 'Left pinky', hand: 'left' }, { id: 'lr', name: 'Left ring', hand: 'left' }, { id: 'lm', name: 'Left middle', hand: 'left' },
-  { id: 'li', name: 'Left index', hand: 'left' }, { id: 'lt', name: 'Left thumb', hand: 'left' }, { id: 'rt', name: 'Right thumb', hand: 'right' },
-  { id: 'ri', name: 'Right index', hand: 'right' }, { id: 'rm', name: 'Right middle', hand: 'right' }, { id: 'rr', name: 'Right ring', hand: 'right' },
-  { id: 'rp', name: 'Right pinky', hand: 'right' },
+export const FINGERS: { id: Finger; name: string; /** For small buttons. */ short: string; hand: Hand }[] = [
+  { id: 'lp', name: t('Left pinky||finger'), short: t('L pinky||finger, very short'), hand: 'left' }, { id: 'lr', name: t('Left ring||finger'), short: t('L ring||finger, very short'), hand: 'left' }, { id: 'lm', name: t('Left middle||finger'), short: t('L middle||finger, very short'), hand: 'left' },
+  { id: 'li', name: t('Left index||finger'), short: t('L index||finger, very short'), hand: 'left' }, { id: 'lt', name: t('Left thumb||finger'), short: t('L thumb||finger, very short'), hand: 'left' }, { id: 'rt', name: t('Right thumb||finger'), short: t('R thumb||finger, very short'), hand: 'right' },
+  { id: 'ri', name: t('Right index||finger'), short: t('R index||finger, very short'), hand: 'right' }, { id: 'rm', name: t('Right middle||finger'), short: t('R middle||finger, very short'), hand: 'right' }, { id: 'rr', name: t('Right ring||finger'), short: t('R ring||finger, very short'), hand: 'right' },
+  { id: 'rp', name: t('Right pinky||finger'), short: t('R pinky||finger, very short'), hand: 'right' },
 ];
 
 export interface HandsConfig {
@@ -171,7 +172,9 @@ export function keyIdFromCode(code: string): string | null {
 
 /** How a key id reads on screen. */
 export function keyLabel(k: string) {
-  const words: Record<string, string> = { lshift: 'Left Shift', rshift: 'Right Shift', lctrl: 'Left Ctrl', rctrl: 'Right Ctrl', lalt: 'Left Alt', ralt: 'Right Alt',
-    meta: 'Win', capslock: 'Caps Lock', backspace: 'Backspace', space: 'Space', enter: 'Enter', tab: 'Tab', escape: 'Esc' };
-  return words[k] ?? (k.length === 1 ? k.toUpperCase() : k.replace(/^num/, 'Num ').replace(/^f(\d)/, 'F$1'));
+  const names: Record<string, string> = { lshift: t('Left Shift||key'), rshift: t('Right Shift||key'), lctrl: t('Left Ctrl||key'), rctrl: t('Right Ctrl||key'), lalt: t('Left Alt||key'), ralt: t('Right Alt||key'),
+    meta: t('Win||the Windows key'), capslock: t('Caps Lock||key'), backspace: t('Backspace||key'), space: t('Space||key'), enter: t('Enter||key'), tab: t('Tab||key'), escape: t('Esc||key'),
+    up: t('Up||key'), down: t('Down||key'), left: t('Left||key'), right: t('Right||key'), home: t('Home||key'), end: t('End||key'), pageup: t('Page Up||key'), pagedown: t('Page Down||key'), insert: t('Insert||key'), delete: t('Delete||key'),
+    menu: t('Menu||key'), numlock: t('Num Lock||key'), printscreen: t('Print Screen||key'), scrolllock: t('Scroll Lock||key'), pause: t('Pause||key'), numenter: `Num ${t('Enter||key')}` };
+  return names[k] ?? (k.length === 1 ? k.toUpperCase() : k.replace(/^num/, 'Num ').replace(/^f(\d)/, 'F$1'));
 }
