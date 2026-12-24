@@ -229,10 +229,10 @@ pub fn upsert_app(conn: &Connection, key: &str, name: &str, path: Option<&str>) 
 
 /// History was removed (an import replaced its earlier data, or a PC was removed): some window
 /// titles may now belong to nothing. Noted here, cleared out by `prune_titles`.
-/// Tag and flow totals only notice new segments, so they are worked out again from scratch.
+/// Tag, flow and search totals only notice new segments (or fewer), so they are worked out again from scratch.
 pub fn mark_titles_stale(conn: &Connection) -> Result<()> {
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('titles_stale', '1'), ('tag_rollup_version', '-1')", [])?;
-    conn.execute("DELETE FROM meta WHERE key = 'flow_rollup_key'", [])?;
+    conn.execute("DELETE FROM meta WHERE key IN ('flow_rollup_key', 'ref_day_version')", [])?;
     Ok(())
 }
 

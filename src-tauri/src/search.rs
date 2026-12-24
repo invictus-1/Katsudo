@@ -285,6 +285,35 @@ mod tests {
         }
     }
 
+    /// The same import again, with as many rows but on another day. SQLite gives the numbers of the rows that went to
+    /// the new ones, so counting them showed no difference and the old day stayed in the totals.
+    #[test]
+    fn an_import_done_again_leaves_no_old_day_in_the_totals() {
+        let path = std::env::temp_dir().join(format!("katsudo-again-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let conn = db::open(&path).unwrap();
+        db::migrate(&conn).unwrap();
+        conn.execute("INSERT INTO app (id, key, name) VALUES (10, 'editor.exe', 'Editor')", []).unwrap();
+        let write = Mutex::new(conn);
+        let import = |day: &str| {
+            let noon = db::day_bounds(day).unwrap().0 + 12 * 3600;
+            let conn = write.lock().unwrap();
+            let source = crate::import::replace_source(&conn, "manictime", "ManicTime", "made up").unwrap();
+            conn.execute("INSERT INTO segment (lane, start, end, ref, source) VALUES (1, ?1, ?1 + 600, 10, ?2)", [noon, source]).unwrap();
+        };
+        let days = || -> Vec<String> { write.lock().unwrap().prepare("SELECT day FROM ref_day").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap() };
+        import("2024-03-05");
+        refresh(&path, &write).unwrap();
+        assert_eq!(days(), ["2024-03-05"]);
+        import("2024-03-09");
+        refresh(&path, &write).unwrap();
+        assert_eq!(days(), ["2024-03-09"]);
+        drop(write);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+    }
+
     #[test]
     fn terms_escape_wildcards() {
         assert_eq!(like_terms("  war  frame "), vec!["%war%", "%frame%"]);
