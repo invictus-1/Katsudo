@@ -737,6 +737,7 @@ pub fn import(conn: &mut Connection, ctx: &Ctx, user: &str, token: &str, choices
     if skipped_days > 0 {
         summary.push(stat("Days already here", fmt_count(skipped_days as i64)));
     }
+    ctx.report("Saving", 1, 1)?;
     tx.commit()?;
     Ok(summary)
 }

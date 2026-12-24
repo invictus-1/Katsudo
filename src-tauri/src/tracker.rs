@@ -53,6 +53,10 @@ pub struct Control {
     /// Set to ask the tracker for a final flush; it sets `flushed` when done and stops.
     pub quit: AtomicBool,
     pub flushed: AtomicBool,
+    /// Stops the running import. It is one transaction, so nothing of it stays.
+    pub import_cancel: AtomicBool,
+    /// Interrupts what an import is asking of the database right now.
+    pub importing: Mutex<Option<rusqlite::InterruptHandle>>,
     /// Counts restores. The database under the tracker was replaced: ids it remembers are stale.
     pub restored: AtomicU64,
 }
@@ -71,6 +75,8 @@ impl Control {
             running: AtomicBool::new(false),
             quit: AtomicBool::new(false),
             flushed: AtomicBool::new(false),
+            import_cancel: AtomicBool::new(false),
+            importing: Mutex::new(None),
             restored: AtomicU64::new(0),
         }
     }
@@ -88,6 +94,13 @@ impl Control {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn stop_import(&self) {
+        self.import_cancel.store(true, Ordering::SeqCst);
+        if let Some(i) = &*self.importing.lock().unwrap_or_else(|e| e.into_inner()) {
+            i.interrupt();
         }
     }
 }
@@ -577,33 +590,58 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
                     e.1 += up;
                 }
             }
-            let guard = if quitting { write.lock().ok() } else { write.try_lock().ok() };
-            if let Some(conn) = guard {
-                // Seqlock: readers of "database + unflushed" retry while this is odd.
-                hooks::FLUSH_SEQ.fetch_add(1, Ordering::SeqCst);
-                match st.renumber(&conn, &control).and_then(|_| flush(&conn, &st.pending, now)) {
-                    Ok(()) => {
-                        let (k, c) = st.pending.counts.per_app.values().fold((0, 0), |(k, c), a| (k + a.keys, c + a.clicks));
-                        hooks::UNFLUSHED_KEYS.fetch_sub(k as i64, Ordering::SeqCst);
-                        hooks::UNFLUSHED_CLICKS.fetch_sub(c as i64, Ordering::SeqCst);
-                        st.pending = Pending::default();
-                        failing = None;
-                    }
+            if quitting {
+                if let Err(e) = save_last(&write, &control, &mut st, now) {
+                    crate::trouble::unsaved(&e);
+                }
+                control.flushed.store(true, Ordering::SeqCst);
+                return;
+            }
+            if let Ok(conn) = write.try_lock() {
+                match save(&conn, &control, &mut st, now) {
+                    Ok(()) => failing = None,
                     // Kept, and tried again. An import holds the database for a while, which is no problem.
                     Err(e) => {
                         let since = *failing.get_or_insert(now);
-                        if quitting || now - since >= 300 {
+                        if now - since >= 300 {
                             crate::trouble::unsaved(&e);
                         }
                     }
                 }
-                hooks::FLUSH_SEQ.fetch_add(1, Ordering::SeqCst);
-            }
-            if quitting {
-                control.flushed.store(true, Ordering::SeqCst);
-                return;
             }
         }
+    }
+}
+
+/// Writes what isn't saved yet. If that fails it is kept, for the next try.
+fn save(conn: &Connection, control: &Control, st: &mut State, now: i64) -> anyhow::Result<()> {
+    // Seqlock: readers of "database + unflushed" retry while this is odd.
+    hooks::FLUSH_SEQ.fetch_add(1, Ordering::SeqCst);
+    let done = st.renumber(conn, control).and_then(|_| flush(conn, &st.pending, now));
+    if done.is_ok() {
+        let (k, c) = st.pending.counts.per_app.values().fold((0, 0), |(k, c), a| (k + a.keys, c + a.clicks));
+        hooks::UNFLUSHED_KEYS.fetch_sub(k as i64, Ordering::SeqCst);
+        hooks::UNFLUSHED_CLICKS.fetch_sub(c as i64, Ordering::SeqCst);
+        st.pending = Pending::default();
+    }
+    hooks::FLUSH_SEQ.fetch_add(1, Ordering::SeqCst);
+    done
+}
+
+/// How long the last save tries. With the second the tracker may need to notice, less than `Control::finish` waits.
+const LAST_TRIES: Duration = Duration::from_millis(2300);
+
+/// The last save before Katsudō ends. An import or a sync holds the database, for minutes sometimes, and all it held
+/// back until now would be lost: it is stopped, which undoes it as a whole, and the save tried again until it's in.
+fn save_last(write: &Mutex<Connection>, control: &Control, st: &mut State, now: i64) -> anyhow::Result<()> {
+    let until = std::time::Instant::now() + LAST_TRIES;
+    loop {
+        control.stop_import();
+        let done = save(&write.lock().unwrap_or_else(|e| e.into_inner()), control, st, now);
+        if done.is_ok() || std::time::Instant::now() >= until {
+            return done;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -801,6 +839,105 @@ mod tests {
         assert_eq!(all("SELECT a.key || ' ' || k.count FROM key_app_day k JOIN app a ON a.id = k.app_id"), ["two.exe 7"]);
         assert!(all("SELECT key FROM app WHERE key = 'unused.exe'").is_empty(), "only what is needed is added");
         assert!(st.app_ids.contains_key("two.exe") && !st.app_ids.contains_key("unused.exe"));
+    }
+
+    /// Everything in every table, a line for each row.
+    fn all_rows(conn: &Connection) -> Vec<String> {
+        let tables: Vec<String> = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        let mut out = Vec::new();
+        for t in tables {
+            let mut stmt = conn.prepare(&format!("SELECT * FROM {t}")).unwrap();
+            let n = stmt.column_count();
+            let rows = stmt.query_map([], |r| (0..n).map(|i| r.get::<_, rusqlite::types::Value>(i).map(|v| format!("{v:?}"))).collect::<rusqlite::Result<Vec<_>>>()).unwrap();
+            out.extend(rows.map(|r| format!("{t}: {}", r.unwrap().join(" "))));
+        }
+        out.sort();
+        out
+    }
+
+    /// Quitting while an import or a sync was writing lost all the time since it had begun: the last save found the
+    /// database held, and there was no other. Now the import is stopped. Nothing of it stays, nothing else changes.
+    #[test]
+    fn quitting_during_an_import_keeps_the_last_minutes_and_nothing_of_the_import() {
+        use crate::import;
+        let dir = std::env::temp_dir().join(format!("katsudo-quit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Another PC's made-up history, imported once before, so a part of it is taken away first the second time.
+        let src = db::open(&dir.join("other.db")).unwrap();
+        db::migrate(&src).unwrap();
+        src.execute_batch(
+            "INSERT INTO app (id, key, name) VALUES (5, 'other.exe', 'Other');
+             INSERT INTO title (id, text) VALUES (6, 'other title');
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+             INSERT INTO segment (lane, start, end, ref, app_id, source) SELECT 1, i * 10, i * 10 + 9, 5, NULL, 1 FROM n;
+             INSERT INTO input_hour (day, hour, source, app_id, keys, clicks, scrolls, distance_m) VALUES ('2026-01-02', 3, 1, 5, 40, 4, 0, 0);",
+        ).unwrap();
+        let conn = db::open(&dir.join("katsudo.db")).unwrap();
+        db::migrate(&conn).unwrap();
+        let app = store_app(&conn, "one.exe", "One", "one.exe").unwrap().id;
+        conn.execute("INSERT INTO segment (lane, start, end, ref, source) VALUES (1, 100, 200, ?1, 1), (0, 100, 200, 1, 1)", [app]).unwrap();
+        let inner = crate::Inner::new(conn, dir.join("katsudo.db"), dir.clone()).unwrap();
+        let ctx = |progress| import::Ctx { kind: import::katsudo::KIND, cancel: &inner.control.import_cancel, progress };
+        let mut first = crate::import_database(&inner).unwrap();
+        let tx = first.transaction().unwrap();
+        import::katsudo::import(&src, &tx, &ctx(&|_| {}), "made up").unwrap();
+        tx.commit().unwrap();
+        // More than one report's worth, so the second import is in the middle of it when Katsudō quits.
+        src.execute_batch("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 160000)
+            INSERT INTO segment (lane, start, end, ref, app_id, source) SELECT 1, 50000 + i, 50001 + i, 5, NULL, 1 FROM n;").unwrap();
+
+        // Once in the middle of an import, once inside a single statement that would take forever.
+        for (n, endless) in [(0, false), (1, true)] {
+            inner.control.import_cancel.store(false, Ordering::SeqCst);
+            let mut expected = all_rows(&inner.write.lock().unwrap());
+            let mut st = State::default();
+            let (start, end) = (1000 + n * 100, 1060 + n * 100);
+            st.pending.segs = vec![Seg { lane: LANE_APP, start, end, ref_id: app, app_id: None }];
+            st.pending.uptime.insert(("2026-01-02".into(), n), 60_000);
+            let (tell, told) = std::sync::mpsc::channel();
+            let imported = std::thread::scope(|s| {
+                let (inner, src_path) = (&inner, dir.join("other.db"));
+                let import = s.spawn(move || -> anyhow::Result<()> {
+                    let src = db::open(&src_path)?;
+                    let mut conn = crate::import_database(inner)?;
+                    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let report = |p: import::Progress| {
+                        if p.phase == "Timeline" && !endless {
+                            let _ = tell.send(());
+                            // Katsudō quits now; without that the import would go on, and end well.
+                            for _ in 0..200 {
+                                if inner.control.import_cancel.load(Ordering::SeqCst) { break; }
+                                std::thread::sleep(Duration::from_millis(20));
+                            }
+                        }
+                    };
+                    let ctx = import::Ctx { kind: import::katsudo::KIND, cancel: &inner.control.import_cancel, progress: &report };
+                    import::katsudo::import(&src, &tx, &ctx, "made up")?;
+                    if endless {
+                        let _ = tell.send(());
+                        tx.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000000)
+                            INSERT INTO title (text) SELECT 'endless' WHERE (SELECT SUM(i) FROM n) > 0", [])?;
+                    }
+                    tx.commit()?;
+                    Ok(())
+                });
+                told.recv_timeout(Duration::from_secs(60)).expect("the import never got there");
+                let saved = save_last(&inner.write, &inner.control, &mut st, 2000);
+                (import.join().unwrap(), saved)
+            });
+            assert!(imported.0.is_err(), "the import was stopped");
+            imported.1.expect("the last minutes were lost");
+            let conn = inner.write.lock().unwrap();
+            let id: i64 = conn.query_row("SELECT id FROM segment WHERE start = ?1 AND source = 1", [start], |r| r.get(0)).unwrap();
+            expected.push(format!("segment: Integer({id}) Integer(1) Integer({start}) Integer({end}) Integer({app}) Null Integer(1)"));
+            expected.push(format!("uptime_hour: Text(\"2026-01-02\") Integer({n}) Integer(1) Integer(60000)"));
+            expected.sort();
+            let now = all_rows(&conn);
+            assert!(now.len() > 1000 && now == expected, "{:?}", now.iter().filter(|r| !expected.contains(r)).chain(expected.iter().filter(|r| !now.contains(r))).take(6).collect::<Vec<_>>());
+        }
+        drop(inner);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

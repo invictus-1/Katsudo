@@ -86,7 +86,6 @@ struct Inner {
     /// can pick both up again after you leave it and come back.
     import_now: Mutex<Option<import::Progress>>,
     import_last: Mutex<Option<ImportOutcome>>,
-    import_cancel: AtomicBool,
     /// The private copy made while scanning a database that was in use, reused by the import.
     scan_copy: Mutex<Option<(PathBuf, import::PrivateCopy)>>,
 }
@@ -103,7 +102,6 @@ impl Inner {
             import_busy: AtomicBool::new(false),
             import_now: Mutex::new(None),
             import_last: Mutex::new(None),
-            import_cancel: AtomicBool::new(false),
             scan_copy: Mutex::new(None),
         })
     }
@@ -884,14 +882,24 @@ fn run_import_job(
     if s.import_busy.swap(true, Ordering::SeqCst) {
         return Err(anyhow::anyhow!("Another import is running."));
     }
-    s.import_cancel.store(false, Ordering::SeqCst);
+    s.control.import_cancel.store(false, Ordering::SeqCst);
+    // In this order: Katsudō sets the first before it stops the import.
+    if s.control.quit.load(Ordering::SeqCst) {
+        s.control.import_cancel.store(true, Ordering::SeqCst);
+    }
     *s.import_now.lock().unwrap() = Some(import::Progress { kind: kind.into(), phase: "Starting".into(), done: 0, total: 0 });
     let emit = |p: import::Progress| {
         *s.import_now.lock().unwrap() = Some(p.clone());
         let _ = app.emit("import-progress", p);
     };
-    let ctx = import::Ctx { kind, cancel: &s.import_cancel, progress: &emit };
-    let result = job(&ctx).inspect_err(|e| trouble::failed(Problem::Import, e));
+    let ctx = import::Ctx { kind, cancel: &s.control.import_cancel, progress: &emit };
+    let result = job(&ctx).inspect_err(|e| {
+        // Stopped because Katsudō ends: no problem to be noted.
+        if !s.control.quit.load(Ordering::SeqCst) {
+            trouble::failed(Problem::Import, e);
+        }
+    });
+    *s.control.importing.lock().unwrap() = None;
     cleanup();
     let outcome = ImportOutcome {
         kind: kind.into(),
@@ -906,6 +914,14 @@ fn run_import_job(
     search::refresh_soon(s.db_path.clone(), s.write.clone());
     tags::refresh_soon(s.db_path.clone(), s.write.clone());
     result
+}
+
+/// The database for an import to write into. It has a connection of its own, which Katsudō can interrupt when it ends.
+fn import_database(s: &Inner) -> anyhow::Result<Connection> {
+    let conn = db::open(&s.db_path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(30))?;
+    *s.control.importing.lock().unwrap() = Some(conn.get_interrupt_handle());
+    Ok(conn)
 }
 
 // ---- keyboard layouts ----------------------------------------------------------------
@@ -1156,11 +1172,11 @@ fn sync_folder(app: &AppHandle, s: &Inner) -> anyhow::Result<Vec<String>> {
         let done = run_import_job(app, s, import::katsudo::KIND, |ctx| {
             ctx.report("Backing up Katsudō first", 0, 1)?;
             backup::run(&s.db_path, &s.data_dir, "pre-sync")?;
-            let mut conn = db::open(&s.db_path)?;
-            conn.busy_timeout(std::time::Duration::from_secs(30))?;
+            let mut conn = import_database(s)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let summary = import::katsudo::import(&src, &tx, ctx, &shown)?;
             tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![key, modified.to_string()])?;
+            ctx.report("Saving", 1, 1)?;
             tx.commit()?;
             let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
             Ok(summary)
@@ -1221,8 +1237,7 @@ async fn import_run(app: AppHandle, state: State<'_, AppState>, kind: String, pa
             backup::run(&s.db_path, &s.data_dir, "pre-import")?;
             ctx.report("Opening the source", 0, 1)?;
             let src = open_import_source(&s, &file)?;
-            let mut conn = db::open(&s.db_path)?;
-            conn.busy_timeout(std::time::Duration::from_secs(30))?;
+            let mut conn = import_database(&s)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let shown = file.to_string_lossy().into_owned();
             let summary = match kind.as_str() {
@@ -1271,8 +1286,7 @@ async fn wp_account_import(
         run_import_job(&app, &s, import::whatpulse_api::KIND, |ctx| {
             ctx.report("Backing up Katsudō first", 0, 1)?;
             backup::run(&s.db_path, &s.data_dir, "pre-import")?;
-            let mut conn = db::open(&s.db_path)?;
-            conn.busy_timeout(std::time::Duration::from_secs(30))?;
+            let mut conn = import_database(&s)?;
             let summary = import::whatpulse_api::import(&mut conn, ctx, &user, &token, &choices)?;
             let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
             Ok(summary)
@@ -1285,7 +1299,7 @@ async fn wp_account_import(
 
 #[tauri::command]
 fn import_cancel(state: State<AppState>) {
-    state.0.import_cancel.store(true, Ordering::SeqCst);
+    state.0.control.import_cancel.store(true, Ordering::SeqCst);
 }
 
 // ---- backups -------------------------------------------------------------------
