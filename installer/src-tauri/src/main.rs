@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(not(test), not(debug_assertions)), windows_subsystem = "windows")]
 //! Katsudō Setup: a per-user installer and uninstaller with an era-styled interface.
 //!
 //! Install: unpack the embedded app into `%LOCALAPPDATA%\Katsudo`, copy this program beside it
@@ -1077,7 +1077,8 @@ mod tests {
         let dir = own_folder("meanwhile");
         let exe = dir.join(APP_EXE);
         fs::copy(system_dir().join("ping.exe"), &exe).unwrap();
-        let mut open = std::process::Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        use std::os::windows::process::CommandExt;
+        let mut open = std::process::Command::new(&exe).creation_flags(0x0800_0000).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         let put = put_program(None, &dir, b"new");
         let _ = open.kill();
         let _ = open.wait();
