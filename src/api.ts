@@ -205,6 +205,9 @@ export interface Settings {
   idle_minutes: number;
   track_titles: boolean;
   skip_private: boolean;
+  /** The browsers found on this PC, and which of them are never recorded (saved as `never_record`, a JSON list of keys). */
+  browsers: { key: string; name: string; never: boolean }[];
+  never_record?: string;
   private_seconds: number;
   track_input: boolean;
   /** Calls (mic or camera in use) and videos count as present. */

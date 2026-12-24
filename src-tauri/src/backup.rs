@@ -976,14 +976,18 @@ mod tests {
         let (data, db_path, mut conn) = scratch("settings");
         crate::db::set_setting(&conn, "track_titles", "true").unwrap();
         crate::db::set_setting(&conn, "sync_dir", "D:\\Made-up share").unwrap();
+        crate::db::set_setting(&conn, "never_record", r#"["opera.exe"]"#).unwrap();
         let then = run(&db_path, &data, "manual").unwrap();
         crate::db::set_setting(&conn, "track_titles", "false").unwrap();
         crate::db::set_setting(&conn, "sync_dir", "").unwrap();
+        crate::db::set_setting(&conn, "never_record", "[]").unwrap();
         restore(&mut conn, &db_path, &data, &then.file).unwrap();
         assert!(crate::db::get_bool(&conn, "track_titles", false));
         assert_eq!(crate::db::get_setting(&conn, "sync_dir").as_deref(), Some("D:\\Made-up share"));
         // And the recorder, which reads them again after a restore, follows.
-        assert!(crate::tracker::Control::from_settings(&conn).track_titles.load(std::sync::atomic::Ordering::Relaxed));
+        let recorder = crate::tracker::Control::from_settings(&conn);
+        assert!(recorder.track_titles.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(recorder.never_record.lock().unwrap().contains("opera.exe"));
         drop(conn);
         let _ = std::fs::remove_dir_all(&data);
     }

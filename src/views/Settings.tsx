@@ -32,6 +32,21 @@ export function SettingsView({ status, appearance, onAppearance }: {
       setSaving(false);
     }
   };
+  const [neverSaved, setNeverSaved] = useState<string[] | null>(null);
+  const never = neverSaved ?? data?.browsers.filter((b) => b.never).map((b) => b.key) ?? [];
+  const recordBrowser = async (key: string, leaveOut: boolean) => {
+    if (saving) return;
+    setSaving(true);
+    const next = never.filter((k) => k !== key).concat(leaveOut ? [key] : []);
+    try {
+      await api.setSetting('never_record', JSON.stringify(next));
+      setNeverSaved(next);
+    } catch {
+      // As above: the last confirmed choice stays.
+    } finally {
+      setSaving(false);
+    }
+  };
   const autostartData = useData(api.autostart, []);
   const adminData = useData(api.admin, []);
   const [adminNote, setAdminNote] = useState<string | null>(null);
@@ -160,6 +175,17 @@ export function SettingsView({ status, appearance, onAppearance }: {
             <Switch disabled={saving} checked={saved.skip_private ?? data.skip_private ?? true} label="Skip private browser windows"
               hint={`Only anonymous time is kept for detected windows. Unmarked windows can be missed. Private browsing total · ${privateTime}`}
               onChange={(v) => record('skip_private', v)} />
+            {data.browsers.length > 0 && (
+              <div className="never-list" role="group" aria-label="Browsers that are never recorded">
+                <div>
+                  <div className="text-body">Browsers that are never recorded</div>
+                  <div className="text-small faint">Of a browser you turn on here nothing new is kept: no time, no window titles, no keys or clicks. What was recorded before stays.</div>
+                </div>
+                {data.browsers.map((b) => (
+                  <Switch key={b.key} disabled={saving} checked={never.includes(b.key)} label={b.name} onChange={(v) => recordBrowser(b.key, v)} />
+                ))}
+              </div>
+            )}
             <div className="setting-row">
               <div>
                 <div className="text-body">Count as away after</div>

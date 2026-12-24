@@ -538,6 +538,7 @@ struct Settings {
     idle_minutes: u64,
     track_titles: bool,
     skip_private: bool,
+    browsers: Vec<Browser>,
     private_seconds: i64,
     track_input: bool,
     presence_aware: bool,
@@ -571,6 +572,7 @@ fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
         idle_minutes: db::get_setting(&conn, "idle_minutes").and_then(|v| v.parse().ok()).unwrap_or(5),
         track_titles: db::get_bool(&conn, "track_titles", true),
         skip_private: tracker::skip_private(&conn),
+        browsers: browsers(&conn),
         private_seconds: tracker::private_total(&conn),
         track_input: db::get_bool(&conn, "track_input", true),
         presence_aware: db::get_bool(&conn, "presence_aware", true),
@@ -593,6 +595,58 @@ fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
         day_at: db::get_setting(&conn, "day_at").filter(|v| clock(v).is_some()).unwrap_or_else(|| "07:00".into()),
         night_at: db::get_setting(&conn, "night_at").filter(|v| clock(v).is_some()).unwrap_or_else(|| "19:00".into()),
     })
+}
+
+/// One of the browsers on this PC, for the list of those that are never recorded.
+#[derive(Debug, Serialize)]
+struct Browser {
+    key: &'static str,
+    name: &'static str,
+    never: bool,
+}
+
+/// The browsers in the history, those Windows knows as installed, and those already on the list.
+fn browsers(conn: &Connection) -> Vec<Browser> {
+    let never = tracker::never_record(conn);
+    let installed = if std::env::var_os("KATSUDO_DATA_DIR").is_none() { win::installed_browsers() } else { vec![] };
+    let seen = |key: &str| conn.query_row("SELECT 1 FROM app WHERE key = ?1", [key], |_| Ok(())).is_ok();
+    tracker::BROWSERS.iter()
+        .filter(|(key, _)| never.contains(*key) || installed.iter().any(|k| k == key) || seen(key))
+        .map(|&(key, name)| Browser { key, name, never: never.contains(key) })
+        .collect()
+}
+
+/// Saved first: if that is refused, everything stays as it was. No row of the history is touched.
+fn save_never(conn: &Connection, c: &tracker::Control, value: &str) -> anyhow::Result<()> {
+    let list = tracker::never_list(value)?;
+    db::set_setting(conn, "never_record", value)?;
+    *c.never_record.lock().unwrap_or_else(|e| e.into_inner()) = list;
+    Ok(())
+}
+
+#[test]
+fn browsers_that_are_never_recorded_are_chosen_and_saved() -> anyhow::Result<()> {
+    let conn = Connection::open_in_memory()?;
+    db::migrate(&conn)?;
+    let control = tracker::Control::from_settings(&conn);
+    assert!(control.never_record.lock().unwrap().is_empty(), "off unless chosen");
+    conn.execute_batch("INSERT INTO app (id, key, name) VALUES (1, 'opera.exe', 'Opera Internet Browser'), (2, 'editor.exe', 'Editor');
+        INSERT INTO segment (lane, start, end, ref, source) VALUES (1, 100, 200, 1, 1);")?;
+    save_never(&conn, &control, r#"["opera.exe","zen.exe"]"#)?;
+    let shown = browsers(&conn);
+    assert!(["opera.exe", "zen.exe"].iter().all(|k| shown.iter().any(|b| b.key == *k && b.never)), "{shown:?}");
+    assert!(!shown.iter().any(|b| b.key == "editor.exe"));
+    // What was recorded before stays.
+    assert_eq!(conn.query_row("SELECT COUNT(*) FROM segment WHERE ref = 1", [], |r| r.get::<_, i64>(0))?, 1);
+    // Not for other apps, and not half.
+    for wrong in [r#"["editor.exe"]"#, r#"["opera.exe","editor.exe"]"#, "opera.exe", ""] {
+        assert!(save_never(&conn, &control, wrong).is_err());
+    }
+    conn.execute_batch("PRAGMA query_only = ON;")?;
+    assert!(save_never(&conn, &control, "[]").is_err(), "a refused save doesn't start recording");
+    assert_eq!(control.never_record.lock().unwrap().len(), 2);
+    assert_eq!(tracker::never_record(&conn).len(), 2, "and it's the same after a start");
+    Ok(())
 }
 
 fn save_tracking(conn: &Connection, c: &tracker::Control, key: &str, value: &str) -> anyhow::Result<()> {
@@ -634,6 +688,10 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
         "track_titles" | "track_input" | "skip_private" => {
             let conn = state.0.write.lock().map_err(err)?;
             return save_tracking(&conn, c, &key, &value).inspect_err(|e| trouble::failed_db(Problem::Save, e)).map_err(err);
+        }
+        "never_record" => {
+            let conn = state.0.write.lock().map_err(err)?;
+            return save_never(&conn, c, &value).inspect_err(|e| trouble::failed_db(Problem::Save, e)).map_err(err);
         }
         "presence_aware" => c.presence_aware.store(value == "true", Ordering::Relaxed),
         "update_auto" => {
@@ -1347,6 +1405,7 @@ async fn restore_backup(state: State<'_, AppState>, file: String) -> CmdResult<O
         s.control.idle_threshold_secs.store(fresh.idle_threshold_secs.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.track_titles.store(fresh.track_titles.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.skip_private.store(fresh.skip_private.load(Ordering::SeqCst), Ordering::SeqCst);
+        *s.control.never_record.lock().unwrap_or_else(|e| e.into_inner()) = std::mem::take(&mut *fresh.never_record.lock().unwrap_or_else(|e| e.into_inner()));
         s.control.track_input.store(fresh.track_input.load(Ordering::Relaxed), Ordering::Relaxed);
         s.control.presence_aware.store(fresh.presence_aware.load(Ordering::Relaxed), Ordering::Relaxed);
         drop(conn);
@@ -2345,7 +2404,7 @@ fn main() {
             rhythm::load_marks(&read.lock().unwrap());
             overlay::load(&read.lock().unwrap());
             if !demo {
-                if control.skip_private.load(Ordering::SeqCst) {
+                if control.skip_private.load(Ordering::SeqCst) || control.never_record.lock().is_ok_and(|l| !l.is_empty()) {
                     hooks::ENABLED.store(false, Ordering::SeqCst);
                 }
                 hooks::start();

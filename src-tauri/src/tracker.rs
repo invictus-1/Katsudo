@@ -45,6 +45,8 @@ pub struct Control {
     pub idle_threshold_secs: AtomicU64,
     pub track_titles: AtomicBool,
     pub skip_private: AtomicBool,
+    /// Browsers the person chose never to record, by the name of their program. None unless chosen.
+    pub never_record: Mutex<HashSet<String>>,
     pub track_input: AtomicBool,
     /// A call (microphone or camera in use) or a video keeps you present while you don't type.
     pub presence_aware: AtomicBool,
@@ -70,6 +72,7 @@ impl Control {
             idle_threshold_secs: AtomicU64::new(idle_min * 60),
             track_titles: AtomicBool::new(db::get_bool(conn, "track_titles", true)),
             skip_private: AtomicBool::new(skip_private(conn)),
+            never_record: Mutex::new(never_record(conn)),
             track_input: AtomicBool::new(db::get_bool(conn, "track_input", true)),
             presence_aware: AtomicBool::new(db::get_bool(conn, "presence_aware", true)),
             live: Mutex::new(Live::default()),
@@ -148,10 +151,29 @@ pub fn private_total(conn: &Connection) -> i64 {
         .unwrap_or(0).max(0)
 }
 
+pub const BROWSERS: [(&str, &str); 14] = [
+    ("chrome.exe", "Chrome"), ("msedge.exe", "Edge"), ("firefox.exe", "Firefox"), ("brave.exe", "Brave"),
+    ("opera.exe", "Opera"), ("vivaldi.exe", "Vivaldi"), ("chromium.exe", "Chromium"), ("librewolf.exe", "LibreWolf"),
+    ("waterfox.exe", "Waterfox"), ("floorp.exe", "Floorp"), ("zen.exe", "Zen"), ("tor.exe", "Tor"),
+    ("duckduckgo.exe", "DuckDuckGo"), ("mullvadbrowser.exe", "Mullvad Browser"),
+];
+
 fn browser(key: &str) -> bool {
-    matches!(key, "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" |
-        "opera.exe" | "vivaldi.exe" | "chromium.exe" | "librewolf.exe" |
-        "waterfox.exe" | "floorp.exe" | "zen.exe" | "tor.exe" | "duckduckgo.exe" | "mullvadbrowser.exe")
+    BROWSERS.iter().any(|(k, _)| *k == key)
+}
+
+/// The list as it is saved, a JSON list of programs. Anything that isn't a browser Katsudō knows is refused: other
+/// apps can't be hidden with this.
+pub fn never_list(value: &str) -> anyhow::Result<HashSet<String>> {
+    let list: HashSet<String> = serde_json::from_str(value)?;
+    if !list.iter().all(|k| browser(k)) {
+        anyhow::bail!("Only browsers Katsudō knows can be left out.");
+    }
+    Ok(list)
+}
+
+pub fn never_record(conn: &Connection) -> HashSet<String> {
+    db::get_setting(conn, "never_record").and_then(|v| never_list(&v).ok()).unwrap_or_default()
 }
 
 /// Browsers that are private all the time and say nothing about it in the title: Mullvad Browser, and Tor Browser,
@@ -219,6 +241,11 @@ fn always_private_browsers_by_where_they_live() {
 
 fn skip_window(enabled: bool, fg: Option<&win::Foreground>) -> bool {
     enabled && fg.is_some_and(|f| always_private(&f.exe_path) || private_caption(&db::app_key_from_path(&f.exe_path), &f.title))
+}
+
+/// A browser that is never recorded: treated as a private window, whatever its title says, but no time is kept either.
+fn never(list: &HashSet<String>, fg: Option<&win::Foreground>) -> bool {
+    !list.is_empty() && fg.is_some_and(|f| list.contains(&db::app_key_from_path(&f.exe_path)))
 }
 
 impl State {
@@ -395,14 +422,15 @@ pub fn push_split(out: &mut Vec<Seg>, seg: Seg) {
 
 pub fn start(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
     let st = State { restored: control.restored.load(Ordering::SeqCst), last_net: win::net_totals().unwrap_or_default(), ..State::default() };
-    start_with(st, write, control);
+    start_with(st, write, control, win::foreground);
 }
 
-fn start_with(st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
+/// `front` says which window is in front.
+fn start_with(st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>, front: fn() -> Option<win::Foreground>) {
     control.running.store(true, Ordering::SeqCst);
     std::thread::Builder::new()
         .name("katsudo-tracker".into())
-        .spawn(move || run(st, write, control))
+        .spawn(move || run(st, write, control, front))
         .expect("spawn tracker");
 }
 
@@ -415,10 +443,10 @@ pub fn start_with_a_sample(write: Arc<Mutex<Connection>>, control: Arc<Control>)
     let mut st = State::default();
     st.pending.segs = vec![Seg { lane: LANE_APP, start: now - 300, end: now - 100, ref_id: app, app_id: None }];
     st.pending.counts.per_app.insert(app, hooks::AppCounts { keys: 7, ..Default::default() });
-    start_with(st, write, control);
+    start_with(st, write, control, win::foreground);
 }
 
-fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
+fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>, front: fn() -> Option<win::Foreground>) {
     let mut last_tick = db::now_secs();
     let mut last_flush = last_tick;
     // Since when saving has failed, if it does.
@@ -428,6 +456,7 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
 
     let mut watch = hooks::Watch::default();
     let mut browsers = crate::private::Windows::new();
+    let mut listed = false;
     loop {
         std::thread::sleep(TICK);
         let now = db::now_secs();
@@ -447,9 +476,12 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             control.paused_until.store(0, Ordering::Relaxed);
         }
         let skip = control.skip_private.load(Ordering::SeqCst);
-        let fg = if !paused && skip { win::foreground() } else { None };
-        let private = skip_window(skip, fg.as_ref())
-            || fg.as_ref().is_some_and(|f| crate::private::asks(&db::app_key_from_path(&f.exe_path)) && browsers.skip(f.window.0, f.window.1));
+        let never_list = control.never_record.lock().map(|l| l.clone()).unwrap_or_else(|e| e.into_inner().clone());
+        let look = skip || !never_list.is_empty();
+        let fg = if !paused && look { front() } else { None };
+        let was_listed = std::mem::replace(&mut listed, never(&never_list, fg.as_ref()));
+        let private = listed || skip_window(skip, fg.as_ref())
+            || skip && fg.as_ref().is_some_and(|f| crate::private::asks(&db::app_key_from_path(&f.exe_path)) && browsers.skip(f.window.0, f.window.1));
         let count = !paused && !private && control.track_input.load(Ordering::Relaxed);
         if !count {
             hooks::ENABLED.store(false, Ordering::SeqCst);
@@ -477,7 +509,7 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
         let idle = if paused { 0 } else { win::idle_secs() };
         let threshold = control.idle_threshold_secs.load(Ordering::Relaxed);
         let was_private = st.private_active;
-        st.private_tick(now, gap, private, idle < threshold);
+        st.private_tick(now, gap, private, idle < threshold && !listed);
         if paused || private {
             st.close_all(now);
             st.skip_network_sample = true;
@@ -501,7 +533,7 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             active = idle < threshold || presence;
             if active {
                 st.ensure(LANE_ACTIVITY, 1, None, now);
-                match if skip { fg } else { win::foreground() } {
+                match if look { fg } else { front() } {
                     Some(fg) => {
                         let key = db::app_key_from_path(&fg.exe_path);
                         if let Some((app_id, name)) = resolve_app(&write, &control, &mut st, &key, &fg.exe_path) {
@@ -556,7 +588,7 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             let cut_at = if active && idle < threshold { now - idle as i64 } else { now };
             st.cut_long(now, cut_at);
             let (day, hour) = db::local_day_hour(now);
-            if !was_private {
+            if !was_private && !was_listed {
                 *st.pending.uptime.entry((day, hour)).or_default() += gap.clamp(0, 5) * 1000;
             }
         }
@@ -1041,6 +1073,57 @@ mod tests {
         db::set_setting(&c, "skip_private", "broken")?;
         assert!(skip_private(&c));
         Ok(())
+    }
+
+    /// The tracker itself, with made-up windows in front: an editor, then Opera, then the editor again. In a process of
+    /// its own, because it empties the counters that other tests fill.
+    #[test]
+    fn a_browser_that_is_never_recorded_leaves_no_row_anywhere() {
+        static FRONT: Mutex<&str> = Mutex::new("");
+        fn front() -> Option<win::Foreground> {
+            let app = *FRONT.lock().unwrap();
+            Some(win::Foreground { exe_path: format!(r"C:\Made up\{app}"), title: format!("A page in {app}"), window: (1, 1) })
+        }
+        if std::env::var_os("KATSUDO_TEST_NEVER").is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["tracker::tests::a_browser_that_is_never_recorded_leaves_no_row_anywhere", "--exact"])
+                .env("KATSUDO_TEST_NEVER", "1").output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+            return;
+        }
+        // Without "Skip private browser windows" too: this is a choice of its own.
+        for skip in ["true", "false"] {
+            let conn = Connection::open_in_memory().unwrap();
+            db::migrate(&conn).unwrap();
+            db::set_setting(&conn, "skip_private", skip).unwrap();
+            db::set_setting(&conn, "never_record", r#"["opera.exe"]"#).unwrap();
+            let control = Arc::new(Control::from_settings(&conn));
+            control.idle_threshold_secs.store(u64::MAX / 4, Ordering::SeqCst); // nobody may be at this PC
+            let write = Arc::new(Mutex::new(conn));
+            *FRONT.lock().unwrap() = "opera.exe";
+            start_with(State { last_net: win::net_totals().unwrap_or_default(), ..State::default() }, write.clone(), control.clone(), front);
+            std::thread::sleep(Duration::from_millis(3500));
+            assert!(!hooks::ENABLED.load(Ordering::SeqCst) && hooks::CURRENT_APP.load(Ordering::SeqCst) == 0, "no key or click counts");
+            assert!(control.live.lock().unwrap().open.is_empty());
+            *FRONT.lock().unwrap() = "editor.exe";
+            std::thread::sleep(Duration::from_millis(3000));
+            assert!(hooks::ENABLED.load(Ordering::SeqCst), "the editor counts");
+            *FRONT.lock().unwrap() = "opera.exe";
+            std::thread::sleep(Duration::from_millis(2500));
+            control.finish();
+            let c = write.lock().unwrap();
+            let one = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+            assert_eq!(one("SELECT COUNT(*) FROM app WHERE key <> 'editor.exe'"), 0);
+            assert_eq!(one("SELECT COUNT(*) FROM title WHERE text <> 'A page in editor.exe'"), 0);
+            assert_eq!(one("SELECT COUNT(DISTINCT ref) FROM segment WHERE lane = 1"), 1);
+            for lane in [LANE_ACTIVITY, LANE_APP, LANE_DOC] {
+                let secs = one(&format!("SELECT SUM(end - start) FROM segment WHERE lane = {lane}"));
+                assert!((2..=4).contains(&secs), "lane {lane}: {secs} seconds, only the editor's");
+            }
+            assert_eq!(private_total(&c), 0, "not as private time either");
+            assert_eq!(one("SELECT COUNT(*) FROM net_hour"), 0, "nor what it downloaded");
+            assert!(one("SELECT COALESCE(SUM(ms), 0) FROM uptime_hour") <= 4000);
+        }
     }
 
     #[test]

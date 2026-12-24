@@ -236,6 +236,41 @@ mod imp {
         Some(crate::db::now_secs() - up as i64)
     }
 
+    /// The programs of the browsers Windows lists as installed, for this account and for everyone.
+    pub fn installed_browsers() -> Vec<String> {
+        use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}, RegKey};
+        let mut found = vec![];
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            let Ok(list) = RegKey::predef(root).open_subkey(r"SOFTWARE\Clients\StartMenuInternet") else { continue };
+            for name in list.enum_keys().flatten() {
+                let Ok(command) = list.open_subkey(format!(r"{name}\shell\open\command")).and_then(|k| k.get_value::<String, _>("")) else { continue };
+                found.push(crate::db::app_key_from_path(program_of(&command)));
+            }
+        }
+        found
+    }
+
+    /// The program in a command line, with or without quotes around it.
+    fn program_of(command: &str) -> &str {
+        let command = command.trim();
+        match command.strip_prefix('"') {
+            Some(rest) => rest.split('"').next().unwrap_or(rest),
+            None => command.to_ascii_lowercase().find(".exe").map_or(command, |i| &command[..i + 4]),
+        }
+    }
+
+    #[test]
+    fn the_program_in_a_command_line() {
+        for (command, program) in [
+            (r#""C:\Program Files\Mozilla Firefox\firefox.exe""#, r"C:\Program Files\Mozilla Firefox\firefox.exe"),
+            (r#""C:\A b\chrome.exe" --single-argument %1"#, r"C:\A b\chrome.exe"),
+            (r"C:\A b\Opera.EXE -x", r"C:\A b\Opera.EXE"),
+            ("", ""),
+        ] {
+            assert_eq!(program_of(command), program);
+        }
+    }
+
     /// Is any app using the microphone or the camera right now? Windows' privacy settings keep
     /// a record per app (the one behind the mic icon in the taskbar): in use while it has a
     /// start time and no stop time.
@@ -361,6 +396,8 @@ pub use imp::*;
 
 #[cfg(not(windows))]
 pub fn foreground() -> Option<Foreground> { None }
+#[cfg(not(windows))]
+pub fn installed_browsers() -> Vec<String> { vec![] }
 #[cfg(not(windows))]
 pub fn idle_secs() -> u64 { 0 }
 #[cfg(not(windows))]
