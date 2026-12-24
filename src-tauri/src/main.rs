@@ -974,8 +974,14 @@ async fn check_update() -> CmdResult<updates::Update> {
 /// Download the newest installer, check its signature, start it.
 #[tauri::command]
 async fn install_update(state: State<'_, AppState>) -> CmdResult<()> {
+    let s = state.0.clone();
+    let keep = move |name: &str| {
+        if let Ok(c) = s.write.lock() {
+            let _ = db::set_setting(&c, "update_setup", name);
+        }
+    };
     let tmp = state.0.data_dir.join("tmp");
-    tauri::async_runtime::spawn_blocking(move || updates::install(&tmp)).await.map_err(err)?.inspect_err(|e| trouble::failed(Problem::UpdateInstall, e)).map_err(err)
+    tauri::async_runtime::spawn_blocking(move || updates::install(&tmp, keep)).await.map_err(err)?.inspect_err(|e| trouble::failed(Problem::UpdateInstall, e)).map_err(err)
 }
 
 /// Whether Katsudō looks for a new version by itself. On unless turned off; an answer given
@@ -986,7 +992,7 @@ fn update_auto(conn: &Connection) -> bool {
 
 /// Unless turned off in Settings: a check a minute after starting, then once a day. What it
 /// finds is kept, so the notice is there the next time Katsudō starts without asking again.
-fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection>>) {
+fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection>>, tmp: PathBuf) {
     let _ = std::thread::Builder::new().name("katsudo-updates".into()).spawn(move || {
         {
             let c = read.lock().unwrap();
@@ -1000,6 +1006,12 @@ fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection
         std::thread::sleep(std::time::Duration::from_secs(60));
         let mut again = trouble::Twice::default();
         loop {
+            let setup = db::get_setting(&read.lock().unwrap(), "update_setup").filter(|n| !n.is_empty());
+            if setup.is_some_and(|name| updates::retire(&tmp, &name)) {
+                if let Ok(c) = write.lock() {
+                    let _ = db::set_setting(&c, "update_setup", "");
+                }
+            }
             let (on, last) = {
                 let c = read.lock().unwrap();
                 (update_auto(&c), db::get_setting(&c, "update_last").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
@@ -2335,7 +2347,7 @@ fn main() {
             if !demo {
                 start_sync(app.handle().clone());
                 let st = app.state::<AppState>();
-                start_update_checks(st.0.read.clone(), st.0.write.clone());
+                start_update_checks(st.0.read.clone(), st.0.write.clone(), st.0.data_dir.join("tmp"));
             }
 
             let open = MenuItem::with_id(app, "open", "Open Katsudō", true, None::<&str>)?;

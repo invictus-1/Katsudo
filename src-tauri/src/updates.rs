@@ -145,8 +145,9 @@ fn refused(e: anyhow::Error) -> anyhow::Error {
     unnoted(e.to_string())
 }
 
-/// Download the newest release's installer, check its signature, and start it.
-pub fn install(tmp: &Path) -> Result<()> {
+/// Download the newest release's installer, check its signature, and start it. `keep` gets the file's name before it
+/// starts: it still runs when Katsudō closes for it, so the next Katsudō takes it away (`retire`).
+pub fn install(tmp: &Path, keep: impl FnOnce(&str)) -> Result<()> {
     let update = check()?;
     if !update.newer {
         return Err(unnoted("You already have the newest version."));
@@ -164,10 +165,43 @@ pub fn install(tmp: &Path) -> Result<()> {
         download.owner.sync_all()?;
         #[cfg(windows)]
         let _held = hold_download(&mut download, |bytes| verify_release(bytes, &sig, &update.latest).map_err(refused))?;
+        keep(&download.path.file_name().unwrap_or_default().to_string_lossy());
         quietly(|| std::process::Command::new(&download.path).spawn()).context("starting the installer")?;
         Ok(())
     })();
     started.inspect_err(|_| download.discard())
+}
+
+/// Takes away the setup of an earlier update, by the name Katsudō noted for it. Nothing else in the folder is touched:
+/// only a plain file named as `install` names them. True when there is nothing more to do.
+pub fn retire(tmp: &Path, name: &str) -> bool {
+    let ours = name.strip_prefix("katsudo-").and_then(|n| n.strip_suffix(".exe")).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
+    let file = tmp.join(name);
+    // The folder itself could be a link to somewhere else.
+    if !ours || !std::fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) || !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+        return true;
+    }
+    std::fs::remove_file(&file).is_ok()
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn only_the_setup_of_the_last_update_is_taken_away() -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = std::env::temp_dir().join(format!("katsudo-retire-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp)?;
+    let name = crate::backup::Staged::reserve(&tmp, "exe")?.path.file_name().unwrap().to_string_lossy().into_owned();
+    let others = ["katsudo-1-2-3.exe", "katsudo-1-2-3.db", "mine.exe"];
+    for o in others { std::fs::write(tmp.join(o), "x")?; }
+    for wrong in ["mine.exe", "katsudo-1-2-3.db", "..\\katsudo-1-2-3.exe", "katsudo-..\\mine.exe", ""] { assert!(retire(&tmp, wrong)); }
+    // The setup is still open: again later.
+    let held = std::fs::File::options().read(true).share_mode(1).open(tmp.join(&name))?;
+    assert!(!retire(&tmp, &name));
+    drop(held);
+    assert!(retire(&tmp, &name) && !tmp.join(&name).exists());
+    assert!(others.iter().all(|o| tmp.join(o).exists()));
+    std::fs::remove_dir_all(&tmp)?;
+    Ok(())
 }
 
 #[cfg(windows)]
