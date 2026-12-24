@@ -101,7 +101,9 @@ pub fn rows(conn: &Connection, lane: i64, start: i64, end: i64, live: &[Seg]) ->
     Ok(dedupe(out))
 }
 
-/// Lower source ids win: a higher source's segment keeps only the parts no lower source covers.
+/// Lower source ids win: a higher source's segment keeps only the parts no lower source covers. Katsudō's own time
+/// counts once too: after the clock was set back it recorded the same hours again, and what the tracker still holds
+/// may have been saved between the two looks. The earlier start wins.
 fn dedupe(mut rows: Vec<Row>) -> Vec<Row> {
     rows.sort_by_key(|r| (r.source, r.start));
     let mut covered: Vec<(i64, i64)> = Vec::new();
@@ -110,9 +112,17 @@ fn dedupe(mut rows: Vec<Row>) -> Vec<Row> {
     while i < rows.len() {
         let source = rows[i].source;
         let mut added = Vec::new();
+        let mut own_until = i64::MIN;
         while i < rows.len() && rows[i].source == source {
-            let r = rows[i];
+            let mut r = rows[i];
             i += 1;
+            if source == NATIVE_SOURCE {
+                r.start = r.start.max(own_until);
+                if r.start >= r.end {
+                    continue;
+                }
+                own_until = r.end;
+            }
             let mut cur = r.start;
             let first = covered.partition_point(|c| c.1 <= cur);
             for &(cs, ce) in &covered[first..] {
@@ -452,4 +462,28 @@ pub fn first_day(conn: &Connection) -> Option<String> {
     )
     .ok()
     .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spans(rows: Vec<(i64, i64, i64, i64)>) -> Vec<(i64, i64, i64, i64)> {
+        dedupe(rows.into_iter().map(|(start, end, ref_id, source)| Row { start, end, ref_id, source }).collect())
+            .into_iter().map(|r| (r.start, r.end, r.ref_id, r.source)).collect()
+    }
+
+    /// The clock goes back an hour and Katsudō records that hour again: a day had 25 hours then.
+    #[test]
+    fn time_recorded_again_after_the_clock_was_set_back_counts_once() {
+        assert_eq!(spans(vec![(0, 100, 7, 1), (100, 200, 8, 1), (50, 150, 9, 1), (150, 260, 7, 1)]),
+            [(0, 100, 7, 1), (100, 150, 9, 1), (150, 200, 8, 1), (200, 260, 7, 1)]);
+        // One inside another, the same twice, and nothing at all.
+        assert_eq!(spans(vec![(0, 100, 7, 1), (20, 60, 8, 1), (0, 100, 7, 1), (100, 100, 9, 1)]), [(0, 100, 7, 1)]);
+        // Time that never overlapped stays as it was, gaps included, and other sources fill only the gaps.
+        assert_eq!(spans(vec![(0, 10, 7, 1), (10, 20, 8, 1), (30, 40, 7, 1), (5, 35, 9, 2)]),
+            [(0, 10, 7, 1), (10, 20, 8, 1), (20, 30, 9, 2), (30, 40, 7, 1)]);
+        // Only Katsudō's own: what another program or PC recorded is shown as it says.
+        assert_eq!(spans(vec![(0, 100, 7, 2), (50, 120, 8, 2)]).iter().map(|r| r.1 - r.0).sum::<i64>(), 170);
+    }
 }
