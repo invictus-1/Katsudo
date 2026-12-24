@@ -35,6 +35,9 @@ const APP_EXE: &str = "katsudo.exe";
 /// update) and lose it at its next start.
 static OWN_WEBVIEW_FOLDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Katsudō was opened by hand while an update without a window swapped its file, and had to close again.
+static OPENED_MEANWHILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Katsudō itself, to start from the setup, with its own browser folder.
 fn app_command(exe: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(exe);
@@ -595,7 +598,7 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let exe = dir.join(APP_EXE);
     let bytes = miniz_oxide::inflate::decompress_to_vec(PAYLOAD).map_err(|e| anyhow::anyhow!("the installer is damaged: {e:?}"))?;
-    put_file(&exe, &bytes[..]).with_context(|| format!("replacing {} (is an old Katsudō still running?)", exe.display()))?;
+    put_program(app, &dir, &bytes)?;
     emit(app, 0.45, "katsudo.exe written", "");
 
     let me = std::env::current_exe()?;
@@ -661,6 +664,18 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     Ok(note.into())
 }
 
+/// Swaps the program's file. Someone can open Katsudō in the moment between closing it and this: then it's closed once more.
+fn put_program(app: Option<&AppHandle>, dir: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let exe = dir.join(APP_EXE);
+    let mut put = put_file(&exe, bytes);
+    if put.is_err() && !running(&exe).is_empty() {
+        OPENED_MEANWHILE.store(true, std::sync::atomic::Ordering::Relaxed);
+        stop_app(app, dir, 0.3);
+        put = put_file(&exe, bytes);
+    }
+    put.with_context(|| format!("replacing {} (is an old Katsudō still running?)", exe.display()))
+}
+
 /// `--update`: the new version over the Katsudō that is here, with the choices it has. Nothing is
 /// asked or shown, and it comes back if it was running. The answer is the exit code; None if
 /// there is no Katsudō to update.
@@ -688,9 +703,10 @@ fn quiet_update(launch: &Launch) -> Option<i32> {
         write_log("FAILED", error_number(e));
     }
     // Also after a failure: then it is the old one.
-    if !was.is_empty() && running(&exe).is_empty() {
+    let opened = OPENED_MEANWHILE.load(std::sync::atomic::Ordering::Relaxed);
+    if (opened || !was.is_empty()) && running(&exe).is_empty() {
         let mut app = app_command(&exe);
-        if !open {
+        if !open && !opened {
             app.arg("--minimized");
         }
         if let Err(e) = quietly(|| app.current_dir(&dir).spawn()) {
@@ -727,11 +743,28 @@ fn set_counter(app: Option<&AppHandle>, on: bool) -> &'static str {
 
 #[tauri::command]
 fn launch_app(app: AppHandle, dir: String) {
-    let dir = PathBuf::from(dir);
-    if installed_at(&dir) && direct(&dir.join(APP_EXE)) {
-        let _ = quietly(|| app_command(&dir.join(APP_EXE)).spawn());
+    if let Some(exe) = installed_program(&dir) {
+        let _ = quietly(|| app_command(&exe).spawn());
     }
     app.exit(0);
+}
+
+/// The program in the folder as it was typed, read as the installation read it: Explorer copies a path with quotes.
+fn installed_program(dir: &str) -> Option<PathBuf> {
+    let dir = check_dir(dir).ok()?;
+    let exe = dir.join(APP_EXE);
+    (installed_at(&dir) && direct(&exe)).then_some(exe)
+}
+
+/// Windows holds on to files for a moment after a program closes: keep trying for about five seconds.
+fn patiently(mut f: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..20 {
+        if f().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    f()
 }
 
 #[tauri::command]
@@ -774,12 +807,22 @@ fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyho
             log_counter(false, counter::set(false));
         }
     }
+    // Where Windows doesn't let programs start from Temp, this is the uninstaller in the folder itself, and it can't
+    // delete the file it runs from.
+    let me = std::env::current_exe().ok();
+    for name in [APP_EXE, UNINSTALL_EXE] {
+        let file = dir.join(name);
+        if me.as_ref().is_some_and(|me| me.to_string_lossy().eq_ignore_ascii_case(&file.to_string_lossy())) {
+            left += &format!("Only the uninstaller is left in {}. You can delete that folder yourself. ", dir.display());
+            continue;
+        }
+        patiently(|| if file.exists() { std::fs::remove_file(&file) } else { Ok(()) })
+            .with_context(|| format!("{} couldn't be deleted. Katsudō is still in Windows' list of apps, so you can try again", file.display()))?;
+    }
+    // After the files: while one of them can't be deleted, Katsudō stays in Windows' list and can be removed again.
     reg::delete_tree(uninstall_key());
     reg::delete_tree(app_key());
     emit(app, 0.5, "removed from apps & features and sign-in", "");
-    for name in [APP_EXE, UNINSTALL_EXE] {
-        let _ = std::fs::remove_file(dir.join(name));
-    }
     let licences = dir.join("licences");
     for (name, _) in LICENCES {
         if no_links(dir, &licences.join(name)) {
@@ -788,11 +831,7 @@ fn do_uninstall(app: Option<&AppHandle>, dir: &Path, remove_data: bool) -> anyho
     }
     let _ = std::fs::remove_dir(&licences);
     let _ = std::fs::remove_dir(dir);
-    if dir.join(APP_EXE).exists() {
-        left += &format!("Katsudō's own files couldn't all be deleted. You can delete the folder {} yourself. ", dir.display());
-    } else {
-        emit(app, 0.7, "removed", dir.display());
-    }
+    emit(app, 0.7, "removed", dir.display());
     let mut linked = false;
     if remove_data {
         for data in data.iter().filter(|d| d.exists()) {
@@ -855,6 +894,31 @@ fn relaunch_from_temp(dir: &Path) -> bool {
     quietly(|| std::process::Command::new(&temp).args(args).spawn()).is_ok()
 }
 
+/// A new folder in `temp` for the browser of the setup's own window. Takes away what earlier setups left there.
+fn browser_folder(temp: &Path) -> PathBuf {
+    const NAME: &str = "katsudo-setup-webview";
+    for old in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = old.file_name().to_string_lossy().into_owned();
+        // One that isn't an hour old can belong to a setup that is open right now.
+        let done = || old.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_secs(3600)));
+        if name == NAME || (name.strip_prefix(NAME).and_then(|n| n.strip_prefix('-')).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit() || b == b'-')) && done()) {
+            let _ = forget_folder(&old.path());
+        }
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    temp.join(format!("{NAME}-{}-{stamp}", std::process::id()))
+}
+
+/// Deletes a folder of the setup's own with everything in it. One that is a link loses only the link.
+fn forget_folder(dir: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(m) if m.is_symlink() => std::fs::remove_dir(dir),
+        Ok(_) => std::fs::remove_dir_all(dir),
+    }
+}
+
 /// The copy can't be deleted while it runs, but it can get the name that Seikatsu looks for among
 /// the temporary files. Windows' own cleaning takes it too.
 fn step_aside() {
@@ -905,7 +969,7 @@ fn main() {
 
     // Keep the setup window's browser profile out of the app's folders.
     if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
-        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", std::env::temp_dir().join("katsudo-setup-webview"));
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", browser_folder(&std::env::temp_dir()));
         OWN_WEBVIEW_FOLDER.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -923,6 +987,12 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 if from_temp {
                     step_aside();
+                }
+                // Its browser needs a moment to let go. What stays is taken away by the next setup.
+                if OWN_WEBVIEW_FOLDER.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Some(own) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER") {
+                        let _ = patiently(|| forget_folder(Path::new(&own)));
+                    }
                 }
             }
         });
@@ -943,6 +1013,78 @@ mod tests {
         OWN_WEBVIEW_FOLDER.store(true, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(gets(&app_command(exe)), Some(true), "set by the setup: removed for Katsudō");
         OWN_WEBVIEW_FOLDER.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[test]
+    fn the_setups_browser_folder_leaves_nothing_behind() {
+        let temp = std::env::temp_dir().join(format!("katsudo-browser-{}", std::process::id()));
+        let other = temp.join("theirs");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("keep.txt"), "x").unwrap();
+        let old = temp.join("katsudo-setup-webview");
+        fs::create_dir_all(old.join("Default")).unwrap();
+        fs::write(old.join("Default/state"), "x").unwrap();
+        let open_now = temp.join("katsudo-setup-webview-12-34");
+        fs::create_dir_all(&open_now).unwrap();
+        fs::create_dir_all(temp.join("katsudo-setup-webview-mine")).unwrap();
+        let new = browser_folder(&temp);
+        assert!(!old.exists() && !new.exists() && new != open_now);
+        assert!(open_now.exists() && temp.join("katsudo-setup-webview-mine").exists());
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&old).arg(&other).output().unwrap().status.success());
+        browser_folder(&temp);
+        assert!(fs::symlink_metadata(&old).is_err() && other.join("keep.txt").exists(), "only the link goes");
+        fs::remove_dir_all(&temp).unwrap();
+    }
+
+    fn own_folder(name: &str) -> PathBuf {
+        let temp = std::env::temp_dir().canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\").to_owned();
+        let dir = Path::new(&temp).join(format!("katsudo-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// While a program file can't be deleted, Katsudō stays in Windows' list, and removing it works the next time.
+    #[test]
+    fn an_uninstall_that_fails_can_be_repeated() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = own_folder("again");
+        std::env::set_var("KATSUDO_SETUP_TEST", "1");
+        std::env::set_var("KATSUDO_SETUP_TEST_DIR", &root);
+        let dir = root.join("Katsudo");
+        fs::create_dir_all(&dir).unwrap();
+        for name in [APP_EXE, UNINSTALL_EXE] {
+            fs::write(dir.join(name), "sample").unwrap();
+        }
+        reg::set_str(uninstall_key(), "InstallLocation", &dir.to_string_lossy()).unwrap();
+        // The setup's last button starts what was installed, also from a folder pasted with quotes.
+        assert_eq!(installed_program(&format!("\"{}\"", dir.display())), Some(dir.join(APP_EXE)));
+        assert_eq!(installed_program(&root.display().to_string()), None);
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join(APP_EXE)).unwrap();
+        assert!(do_uninstall(None, &dir, false).is_err());
+        assert!(installed_at(&dir), "Windows' list still has it");
+        drop(held);
+        assert_eq!(do_uninstall(None, &dir, false).unwrap(), "");
+        assert!(!installed_at(&dir) && !dir.exists());
+        reg::delete_tree(r"Software\KatsudoSetupTest");
+        std::env::remove_var("KATSUDO_SETUP_TEST");
+        std::env::remove_var("KATSUDO_SETUP_TEST_DIR");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Opened by hand just when an update swaps the file, Katsudō made the update fail. A harmless program of Windows stands in for it.
+    #[test]
+    fn a_program_opened_during_the_swap_is_closed_and_replaced() {
+        let dir = own_folder("meanwhile");
+        let exe = dir.join(APP_EXE);
+        fs::copy(system_dir().join("ping.exe"), &exe).unwrap();
+        let mut open = std::process::Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let put = put_program(None, &dir, b"new");
+        let _ = open.kill();
+        let _ = open.wait();
+        put.unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"new");
+        assert!(OPENED_MEANWHILE.load(std::sync::atomic::Ordering::Relaxed), "so it's opened again at the end");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A link in place of Katsudō's data folder, or of the list's own, leads somewhere else.
