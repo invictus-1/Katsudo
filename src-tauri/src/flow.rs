@@ -362,7 +362,8 @@ pub fn day(conn: &Connection, day: &str, live: &[Seg]) -> Result<DayFlow> {
     let skip = skipped(conn);
     let found: Vec<Session> = detect(&ps, min).into_iter().filter(|s| s.end > ds && s.start < de && !skip.contains(&s.task)).collect();
     let today_secs: i64 = found.iter().map(|s| s.end.min(de) - s.start.max(ds)).sum();
-    let live_now = found.last().filter(|s| !live.is_empty() && now - s.end <= GRACE).cloned();
+    // `live` also has what was closed since the last save, so it says something only if it's from just now.
+    let live_now = found.last().filter(|s| live.iter().any(|l| now - l.end <= 30) && now - s.end <= GRACE).cloned();
     let sessions = found
         .into_iter()
         .map(|s| DaySession {

@@ -32,6 +32,7 @@ pub struct Seg {
 
 #[derive(Clone, Default, Serialize)]
 pub struct Live {
+    /// What isn't in the database yet: open now, or closed since the last save. Take this before reading the database.
     pub open: Vec<Seg>,
     pub app_name: Option<String>,
     pub title: Option<String>,
@@ -274,6 +275,14 @@ impl State {
     /// Everything not in the database yet, the open segments included.
     fn unsaved(&self) -> impl Iterator<Item = &Seg> {
         self.pending.segs.iter().chain(&self.activity).chain(&self.app).chain(&self.doc)
+    }
+
+    /// The same for the page, as of `now`. Without what was closed a moment ago today's numbers fell by up to five
+    /// minutes until the next save. Whoever reads the database after this may find a part of it there already:
+    /// `queries::rows` counts that once.
+    fn live(&self, now: i64) -> Vec<Seg> {
+        let open = [self.activity, self.app, self.doc].into_iter().flatten().map(|s| Seg { end: now, ..s });
+        self.pending.segs.iter().copied().chain(open).collect()
     }
 
     /// After a backup was restored, apps and titles have other ids: give what isn't saved yet the ids of
@@ -560,11 +569,7 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
             hooks::ENABLED.store(true, Ordering::SeqCst);
         }
         if let Ok(mut live) = control.live.lock() {
-            live.open = [st.activity, st.app, st.doc]
-                .into_iter()
-                .flatten()
-                .map(|s| Seg { end: now, ..s })
-                .collect();
+            live.open = st.live(now);
             live.app_name = app_name;
             live.title = title_text;
             live.active = active;
@@ -938,6 +943,58 @@ mod tests {
         }
         drop(inner);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Fifteen minutes, second by second: the page's numbers never fall and never count a second twice. Not when an
+    /// app is left or five minutes are up, not while an import blocks saving, and not when the save comes between
+    /// the page's look at the tracker and its look at the database.
+    #[test]
+    fn todays_numbers_grow_by_a_second_each_second() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::migrate(&conn).unwrap();
+        let mut st = State::default();
+        let t0 = db::now_secs() - 1000;
+        let seen = |live: &[Seg], lane: i64| {
+            let mut by: std::collections::BTreeMap<i64, i64> = Default::default();
+            for r in crate::queries::rows(&conn, lane, t0 - 10, t0 + 2000, live).unwrap() {
+                *by.entry(r.ref_id).or_default() += r.end - r.start;
+            }
+            by
+        };
+        let (mut apps, mut docs): (std::collections::BTreeMap<i64, i64>, std::collections::BTreeMap<i64, i64>) = Default::default();
+        let mut before = Vec::new();
+        for t in t0..t0 + 900 {
+            let n = t - t0;
+            // What was in front in the second up to now.
+            if n > 0 {
+                *apps.entry(10 + (n - 1) / 37 % 3).or_default() += 1;
+                *docs.entry(20 + (n - 1) / 11 % 4).or_default() += 1;
+            }
+            st.ensure(LANE_ACTIVITY, 1, None, t);
+            st.ensure(LANE_APP, 10 + n / 37 % 3, None, t);
+            st.ensure(LANE_DOC, 20 + n / 11 % 4, None, t);
+            st.cut_long(t, t);
+            let live = st.live(t);
+            let check = |when: &str| {
+                assert_eq!(seen(&live, LANE_ACTIVITY).values().sum::<i64>(), n, "active, {when}, second {n}");
+                assert_eq!(seen(&live, LANE_APP), apps, "apps, {when}, second {n}");
+                assert_eq!(seen(&live, LANE_DOC), docs, "windows, {when}, second {n}");
+            };
+            check("before the save");
+            // Every ten seconds, but not while an import holds the database.
+            if n % 10 == 0 && !(300..620).contains(&n) {
+                flush(&conn, &st.pending, t).unwrap();
+                st.pending = Pending::default();
+                check("saved between the two looks");
+                // The page looked at the tracker a second earlier still.
+                for (lane, all) in [(LANE_ACTIVITY, n), (LANE_APP, n), (LANE_DOC, n)] {
+                    let sum = seen(&before, lane).values().sum::<i64>();
+                    assert!(sum == all || sum == all - 1, "lane {lane}: {sum} at second {n}");
+                }
+            }
+            before = live;
+        }
+        assert_eq!(apps.values().sum::<i64>(), 899);
     }
 
     #[test]
