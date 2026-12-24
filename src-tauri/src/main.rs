@@ -1062,6 +1062,7 @@ fn start_update_checks(read: Arc<Mutex<Connection>>, write: Arc<Mutex<Connection
             }
         }
         std::thread::sleep(std::time::Duration::from_secs(60));
+        updates::sweep(&tmp);
         let mut again = trouble::Twice::default();
         loop {
             let setup = db::get_setting(&read.lock().unwrap(), "update_setup").filter(|n| !n.is_empty());

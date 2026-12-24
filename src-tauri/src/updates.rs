@@ -175,13 +175,55 @@ pub fn install(tmp: &Path, keep: impl FnOnce(&str)) -> Result<()> {
 /// Takes away the setup of an earlier update, by the name Katsudō noted for it. Nothing else in the folder is touched:
 /// only a plain file named as `install` names them. True when there is nothing more to do.
 pub fn retire(tmp: &Path, name: &str) -> bool {
-    let ours = name.strip_prefix("katsudo-").and_then(|n| n.strip_suffix(".exe")).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
     let file = tmp.join(name);
     // The folder itself could be a link to somewhere else.
-    if !ours || !std::fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) || !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+    if !setup_name(name) || !std::fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) || !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
         return true;
     }
     std::fs::remove_file(&file).is_ok()
+}
+
+/// Exactly the name `install` gives a setup: katsudo-<process>-<time>-<count>.exe.
+fn setup_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("katsudo-").and_then(|n| n.strip_suffix(".exe")) else { return false };
+    let parts: Vec<_> = rest.split('-').collect();
+    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The setups that versions up to 1.9.2 left, one for each update. Only those older than a day.
+pub fn sweep(tmp: &Path) {
+    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+    if !std::fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    for file in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
+        let old = || file.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > DAY));
+        if let Some(name) = file.file_name().to_str().filter(|n| setup_name(n) && old()) {
+            retire(tmp, name);
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn setups_of_earlier_updates_are_swept_and_nothing_else() -> Result<()> {
+    let tmp = std::env::temp_dir().join(format!("katsudo-sweep-{}", std::process::id()));
+    std::fs::create_dir_all(tmp.join("katsudo-7-8-9.exe"))?; // a folder with such a name
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600);
+    let put = |name: &str, then| -> Result<()> {
+        std::fs::write(tmp.join(name), "x")?;
+        Ok(std::fs::File::options().write(true).open(tmp.join(name))?.set_modified(then)?)
+    };
+    let stay = ["katsudo-1-2.exe", "katsudo-1-2-3.db", "katsudo-1-2-3-4.exe", "katsudo-1-2-x.exe", "katsudo-1--3.exe", "mine.exe"];
+    for name in stay { put(name, old)?; }
+    put("katsudo-1-2-3.exe", old)?;
+    put("katsudo-4-5-6.exe", std::time::SystemTime::now())?;
+    sweep(&tmp);
+    assert!(!tmp.join("katsudo-1-2-3.exe").exists());
+    assert!(tmp.join("katsudo-4-5-6.exe").exists() && tmp.join("katsudo-7-8-9.exe").exists());
+    assert!(stay.iter().all(|n| tmp.join(n).exists()));
+    std::fs::remove_dir_all(&tmp)?;
+    Ok(())
 }
 
 #[cfg(all(test, windows))]
