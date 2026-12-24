@@ -1648,7 +1648,7 @@ fn open_main(app: &AppHandle) {
 
 /// The main window's last place on screen: its normal (unmaximized) position and size in
 /// physical pixels, and whether it was maximized. Saved when it goes to the tray or Katsudō
-/// quits, and put back each time the window is built again.
+/// quits or it is left for another window, and put back each time the window is built again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Placement {
     x: i32,
@@ -2373,6 +2373,16 @@ fn main() {
                     let min = window.is_minimized().unwrap_or(false);
                     if MINIMIZED.swap(min, Ordering::SeqCst) && !min {
                         let _ = window.emit("katsudo-opened", ());
+                    }
+                    // Windows ends an open Katsudō at a shutdown without asking, so its place is kept each time it's
+                    // left. Not on this thread: saving can wait a moment for an import.
+                    if matches!(event, WindowEvent::Focused(false)) {
+                        let left = window.clone();
+                        let _ = std::thread::Builder::new().name("katsudo-place".into()).spawn(move || {
+                            if left.is_visible().unwrap_or(false) {
+                                save_placement!(left.app_handle(), &left);
+                            }
+                        });
                     }
                 }
                 _ => {}
