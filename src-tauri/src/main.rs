@@ -1563,6 +1563,20 @@ fn show_main(app: &AppHandle) {
     open_main(app);
 }
 
+/// Another program can hide the window behind Tauri's back. Tauri still counts it as shown then, and its show() does nothing.
+fn unhide(w: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{IsWindowVisible, ShowWindow, SW_SHOW}};
+        let h = HWND(h.0);
+        unsafe {
+            if !IsWindowVisible(h).as_bool() {
+                let _ = ShowWindow(h, SW_SHOW);
+            }
+        }
+    }
+}
+
 fn open_main(app: &AppHandle) {
     SHOWN.fetch_add(1, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("main") {
@@ -1570,6 +1584,7 @@ fn open_main(app: &AppHandle) {
             let _ = w.emit("katsudo-opened", ());
         }
         let shown = w.show().is_ok();
+        unhide(&w);
         let _ = w.unminimize();
         let _ = w.set_focus();
         if !shown {
@@ -1580,7 +1595,7 @@ fn open_main(app: &AppHandle) {
                     std::thread::sleep(std::time::Duration::from_millis(150));
                     match app.get_webview_window("main") {
                         None => return open_main(&app),
-                        Some(w) if w.show().is_ok() => { let _ = w.set_focus(); return; }
+                        Some(w) if w.show().is_ok() => { unhide(&w); let _ = w.set_focus(); return; }
                         Some(_) => {}
                     }
                 }
