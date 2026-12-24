@@ -48,6 +48,8 @@ pub struct Control {
     /// A call (microphone or camera in use) or a video keeps you present while you don't type.
     pub presence_aware: AtomicBool,
     pub live: Mutex<Live>,
+    /// The tracker runs (it doesn't in demo mode).
+    pub running: AtomicBool,
     /// Set to ask the tracker for a final flush; it sets `flushed` when done and stops.
     pub quit: AtomicBool,
     pub flushed: AtomicBool,
@@ -66,6 +68,7 @@ impl Control {
             track_input: AtomicBool::new(db::get_bool(conn, "track_input", true)),
             presence_aware: AtomicBool::new(db::get_bool(conn, "presence_aware", true)),
             live: Mutex::new(Live::default()),
+            running: AtomicBool::new(false),
             quit: AtomicBool::new(false),
             flushed: AtomicBool::new(false),
             restored: AtomicU64::new(0),
@@ -74,6 +77,18 @@ impl Control {
 
     pub fn is_paused(&self, now: i64) -> bool {
         self.paused_until.load(Ordering::Relaxed) > now
+    }
+
+    /// Has the tracker write everything it holds, and waits until it has. A write takes milliseconds, and the
+    /// tracker looks once a second; Windows allows about five seconds at a shutdown.
+    pub fn finish(&self) {
+        self.quit.store(true, Ordering::SeqCst);
+        for _ in 0..70 {
+            if !self.running.load(Ordering::SeqCst) || self.flushed.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
@@ -357,14 +372,31 @@ pub fn push_split(out: &mut Vec<Seg>, seg: Seg) {
 }
 
 pub fn start(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
+    let st = State { restored: control.restored.load(Ordering::SeqCst), last_net: win::net_totals().unwrap_or_default(), ..State::default() };
+    start_with(st, write, control);
+}
+
+fn start_with(st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
+    control.running.store(true, Ordering::SeqCst);
     std::thread::Builder::new()
         .name("katsudo-tracker".into())
-        .spawn(move || run(write, control))
+        .spawn(move || run(st, write, control))
         .expect("spawn tracker");
 }
 
-fn run(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
-    let mut st = State { restored: control.restored.load(Ordering::SeqCst), last_net: win::net_totals().unwrap_or_default(), ..State::default() };
+/// A paused tracker, so nothing of this PC gets in, that holds a made-up stretch of 200 seconds and 7 keys.
+#[cfg(test)]
+pub fn start_with_a_sample(write: Arc<Mutex<Connection>>, control: Arc<Control>) {
+    control.paused_until.store(i64::MAX, Ordering::SeqCst);
+    let app = store_app(&write.lock().unwrap(), "sample.exe", "Sample", "sample.exe").unwrap().id;
+    let now = db::now_secs();
+    let mut st = State::default();
+    st.pending.segs = vec![Seg { lane: LANE_APP, start: now - 300, end: now - 100, ref_id: app, app_id: None }];
+    st.pending.counts.per_app.insert(app, hooks::AppCounts { keys: 7, ..Default::default() });
+    start_with(st, write, control);
+}
+
+fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>) {
     let mut last_tick = db::now_secs();
     let mut last_flush = last_tick;
     // Since when saving has failed, if it does.

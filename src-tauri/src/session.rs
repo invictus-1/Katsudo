@@ -1,7 +1,9 @@
 //! Windows shutting down, restarting or signing out. Nothing asks a tray app to quit then:
 //! Windows tells every top-level window the session is ending and stops the process soon
 //! after. A window nobody sees listens for that and has the tracker write what it holds, so
-//! the last few minutes before a shutdown are kept like any others.
+//! the last few minutes before a shutdown are kept like any others. The window library has such
+//! a window too, and ends Katsudō as soon as it hears of it: if it is told first, `RunEvent::Exit`
+//! in main.rs does the same.
 
 use crate::tracker::Control;
 use std::sync::Arc;
@@ -9,9 +11,7 @@ use std::sync::Arc;
 #[cfg(windows)]
 mod imp {
     use super::Control;
-    use std::sync::atomic::Ordering;
     use std::sync::{Arc, OnceLock};
-    use std::time::Duration;
     use windows::core::w;
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -32,14 +32,7 @@ mod imp {
                     // First: Windows may end Katsudō any moment now, and that is no crash.
                     crate::problems::finish();
                     if let Some(control) = CONTROL.get() {
-                        control.quit.store(true, Ordering::SeqCst);
-                        // Windows allows about five seconds; the write takes milliseconds.
-                        for _ in 0..60 {
-                            if control.flushed.load(Ordering::SeqCst) {
-                                break;
-                            }
-                            std::thread::sleep(Duration::from_millis(50));
-                        }
+                        control.finish();
                     }
                 }
                 LRESULT(0)

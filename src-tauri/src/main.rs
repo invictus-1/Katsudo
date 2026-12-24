@@ -91,6 +91,24 @@ struct Inner {
     scan_copy: Mutex<Option<(PathBuf, import::PrivateCopy)>>,
 }
 
+impl Inner {
+    fn new(write: Connection, db_path: PathBuf, data_dir: PathBuf) -> anyhow::Result<Self> {
+        let read = db::open(&db_path)?;
+        Ok(Inner {
+            control: Arc::new(tracker::Control::from_settings(&read)),
+            read: Arc::new(Mutex::new(read)),
+            write: Arc::new(Mutex::new(write)),
+            db_path,
+            data_dir,
+            import_busy: AtomicBool::new(false),
+            import_now: Mutex::new(None),
+            import_last: Mutex::new(None),
+            import_cancel: AtomicBool::new(false),
+            scan_copy: Mutex::new(None),
+        })
+    }
+}
+
 #[derive(Clone)]
 struct AppState(Arc<Inner>);
 
@@ -1409,17 +1427,86 @@ fn graceful_exit(app: &AppHandle) {
     }
     let state = app.state::<AppState>();
     let control = state.0.control.clone();
-    control.quit.store(true, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
-        for _ in 0..60 {
-            if control.flushed.load(Ordering::SeqCst) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+        control.finish();
         app.exit(0);
     });
+}
+
+fn on_run_event(app: &AppHandle, event: tauri::RunEvent) {
+    match event {
+        // With the window unloaded there may be no window at all: keep running in the tray.
+        // Quit (app.exit) passes a code and still exits.
+        tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+        tauri::RunEvent::Exit => {
+            // First, while this is still the only copy: a new one would take a sign that's
+            // left for a crash, and this one would take the new one's away.
+            problems::finish();
+            // Windows shuts down and told the window library before session.rs: the process ends right after this.
+            // After Quit everything is written already, and this doesn't wait.
+            if let Some(state) = app.try_state::<AppState>() {
+                state.0.control.finish();
+            }
+            #[cfg(windows)]
+            stop_taking_starts(app);
+            #[cfg(windows)]
+            open_again();
+        }
+        _ => {}
+    }
+}
+
+/// The window library ends the process itself when Windows shuts down. If it was told before Katsudō's own
+/// hidden window, up to five minutes were lost. Runs the real library in a second process, without a window.
+#[cfg(all(test, windows))]
+#[test]
+fn a_shutdown_told_to_the_window_library_first_loses_nothing() {
+    use windows::{core::w, Win32::Foundation::{HWND, LPARAM, WPARAM}, Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, SendMessageW, WM_ENDSESSION}};
+    if let Some(dir) = std::env::var_os("KATSUDO_TEST_SHUTDOWN").map(PathBuf::from) {
+        let db_path = dir.join("katsudo.db");
+        let conn = db::open(&db_path).unwrap();
+        db::migrate(&conn).unwrap();
+        let inner = Arc::new(Inner::new(conn, db_path.clone(), dir).unwrap());
+        tracker::start_with_a_sample(inner.write.clone(), inner.control.clone());
+        let mut context = tauri::generate_context!();
+        context.config_mut().app.windows.clear();
+        let app = tauri::Builder::default().any_thread().manage(AppState(inner)).build(context).unwrap();
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let mut found = HWND::default();
+            while let Ok(h) = unsafe { FindWindowExW(None, found, w!("Tao Thread Event Target"), None) } {
+                let mut pid = 0;
+                unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+                if pid == std::process::id() {
+                    unsafe { SendMessageW(h, WM_ENDSESSION, WPARAM(1), LPARAM(0)) };
+                }
+                found = h;
+            }
+            std::process::exit(3); // it was never found, or didn't end
+        });
+        app.run(on_run_event);
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("katsudo-shutdown-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["a_shutdown_told_to_the_window_library_first_loses_nothing", "--exact"])
+        .env("KATSUDO_TEST_SHUTDOWN", &dir).env("KATSUDO_DATA_DIR", &dir)
+        .spawn().unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let ended = loop {
+        if let Some(s) = child.try_wait().unwrap() { break s; }
+        if std::time::Instant::now() > until { let _ = child.kill(); panic!("it didn't end"); }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert_eq!(ended.code(), Some(0));
+    let conn = db::open(&dir.join("katsudo.db")).unwrap();
+    let got: (i64, i64) = conn.query_row("SELECT (SELECT SUM(end - start) FROM segment), (SELECT SUM(keys) FROM input_hour)", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .expect("nothing was written");
+    assert_eq!(got, (200, 7));
+    drop(conn);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The installer asks the copy running from a given katsudo.exe to save and quit by signalling
@@ -2174,10 +2261,8 @@ fn main() {
             // Nothing is tracking yet, so no title is half way to being stored.
             let _ = db::prune_titles(&write);
             let _ = write.execute_batch("PRAGMA optimize;");
-            let read = db::open(&db_path)?;
-            let control = Arc::new(tracker::Control::from_settings(&read));
-            let write = Arc::new(Mutex::new(write));
-            let read = Arc::new(Mutex::new(read));
+            let inner = Arc::new(Inner::new(write, db_path, data_dir)?);
+            let (read, write, control) = (inner.read.clone(), inner.write.clone(), inner.control.clone());
 
             default_autostart(app.handle(), &write);
             if is_installed_copy() && elevation::is_elevated() && elevation::outdated() {
@@ -2206,21 +2291,10 @@ fn main() {
                 session::start(control.clone());
                 breaks::start(app.handle().clone(), control.clone(), read.clone());
                 goals::start(app.handle().clone(), control.clone(), read.clone());
-                backup::start_scheduler(db_path.clone(), data_dir.clone(), read.clone());
+                backup::start_scheduler(inner.db_path.clone(), inner.data_dir.clone(), read.clone());
             }
 
-            app.manage(AppState(Arc::new(Inner {
-                read,
-                write,
-                control,
-                db_path,
-                data_dir,
-                import_busy: AtomicBool::new(false),
-                import_now: Mutex::new(None),
-                import_last: Mutex::new(None),
-                import_cancel: AtomicBool::new(false),
-                scan_copy: Mutex::new(None),
-            })));
+            app.manage(AppState(inner));
             listen_for_quit(app.handle().clone());
             // Started at sign-in, the window isn't made at all until it is opened; otherwise show it.
             if !std::env::args().any(|a| a == MINIMIZED_ARG) {
@@ -2358,19 +2432,5 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Katsudō")
-        .run(|app, event| match event {
-            // With the window unloaded there may be no window at all: keep running in the tray.
-            // Quit (app.exit) passes a code and still exits.
-            tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
-            tauri::RunEvent::Exit => {
-                // First, while this is still the only copy: a new one would take a sign that's
-                // left for a crash, and this one would take the new one's away.
-                problems::finish();
-                #[cfg(windows)]
-                stop_taking_starts(app);
-                #[cfg(windows)]
-                open_again();
-            }
-            _ => {}
-        });
+        .run(on_run_event);
 }
