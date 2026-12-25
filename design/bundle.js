@@ -400,7 +400,7 @@
       className: cx('kt-nav', p.active && 'is-active', p.className), 'aria-current': p.active ? 'page' : undefined
     },
       p.icon ? h(Icon, { name: p.icon }) : null,
-      h('span', { className: 'kt-nav-label' }, p.label),
+      h('span', { className: 'kt-nav-label' }, p.label), ' ', // read as words of their own; nothing of it is seen
       p.count != null ? h('span', { className: 'kt-nav-count data-sm' }, p.count) : null,
       p.kbd ? h(Kbd, null, p.kbd) : null);
   }
