@@ -308,6 +308,8 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
         </div>
       </aside>
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} onDay={openDay} />}
+      {/* The keyboard stays where it is when the page changes, so a screen reader is told which one is there now. */}
+      <p className="page-said" role="status">{[...NAV, ...NAV_DATA].find((n) => n.id === view)?.label}</p>
       <main id="main" tabIndex={-1} className="main" style={{ ['--page-kanji' as string]: `"${PAGE_KANJI[view] ?? ''}"` }}>
         {view === 'today' && <Today theme={theme} bootedAt={s?.booted_at ?? null} />}
         {view === 'timeline' && <TimelineView key={`${timelineDay ?? 'today'}-${timelineOpened}`} initialDay={timelineDay ?? undefined} />}
