@@ -195,13 +195,92 @@ fn private_caption(key: &str, title: &str) -> bool {
         return true;
     }
     let lower = title.to_lowercase();
-    ["inprivate", "incognito", "private browsing", "private window", "(private)",
-        "private mode", "navigation privée", "privates fenster", "privater modus",
-        "navegación privada", "ventana privada", "navegação privada", "janela privativa",
-        "navigazione privata", "シークレット", "プライベート", "隐私浏览", "无痕", "私密瀏覽",
-        "시크릿", "приватное окно", "инкогнито",
-        "inkognito", "incógnito", "navegação privativa"]
-        .iter().any(|marker| lower.contains(marker))
+    PRIVATE_WORDS.iter().any(|marker| lower.contains(marker)) || beside_the_name(&lower)
+}
+
+/// What browsers write in the title of a private window, in small letters. Firefox and its relatives say it in their
+/// own language; the words are the ones in Firefox's own language files (`browser-main-private-window-title`).
+/// A language that isn't there shows the English words.
+const PRIVATE_WORDS: [&str; 88] = [
+    "inprivate", "incognito", "private browsing", "private window", "(private)", "private mode",
+    "navigation privée", "privates fenster", "privater modus", "navegación privada", "ventana privada",
+    "navegação privada", "janela privativa", "navegação privativa", "navigazione privata", "navigazione anonima",
+    "シークレット", "プライベート", "隐私浏览", "无痕", "私密瀏覽", "隱私瀏覽", "無痕", "시크릿", "사생활 보호 모드",
+    "приватное окно", "приватный просмотр", "инкогнито", "inkognito", "incógnito",
+    "tryb prywatny", "privénavigatie", "priveenavigaasje", "приватний перегляд", "прыватнае агляданне",
+    "gizli gezinti", "məxfi səyahət", "privat surfning", "privat browsing", "privat nettlesing", "huliðsvafur",
+    "yksityinen selaus", "privaatne veebilehitsemine", "privātā pārlūkošana", "anonymní prohlížení",
+    "súkromné prehliadanie", "privát böngészés", "navigare privată", "поверително сърфиране",
+    "приватно прегледање", "privatno pregledavanje", "privatno pregledanje", "zasebno brskanje",
+    "ιδιωτική περιήγηση", "shfletim privat", "navegació privada", "navegacion privada", "nabigatze pribatua",
+    "navigatzione privada", "navigazion privade", "navegaçion privâ", "navigation private", "modus privat",
+    "priwatny modus", "pori preifat", "brabhsadh prìobhaideach", "merdeiñ prevez", "privata retumo",
+    "kundaha ñemi", "tunigin tusligt", "жекелік шолу", "тамошобинии хусусии", "პირადი თვალიერება",
+    "գաղտնի դիտարկում", "التصفح الخاص", "مرور ناشناس", "نجی براؤزنگ", "גלישה פרטית",
+    "การเรียกดูแบบส่วนตัว", "duyệt web riêng tư", "meramban privat", "penjelajahan pribadi", "pelayaran peribadi",
+    "ব্যক্তিগত ব্রাউজিং", "ਪ੍ਰਾਈਵੇਟ ਬਰਾਊਜ਼ਿੰਗ", "ఆంతరంగిక విహారణ", "පෞද්. පිරික්සුම", "ᱯᱨᱟᱭᱣᱮᱴ ᱵᱽᱨᱟᱣᱩᱡᱤᱝ",
+];
+
+/// Firefox and two of its relatives end a normal title with a dash and their name, and nothing else. A private window
+/// has its words right beside the name, before or after it: "Page — Mozilla Firefox Private Browsing". So a wording
+/// nobody listed is noticed too. Only names that are the whole name in the title are here.
+fn beside_the_name(lower: &str) -> bool {
+    // Invisible marks for the direction of writing.
+    let clean: String = lower.chars().filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect();
+    ["mozilla firefox", "librewolf", "zen browser"].iter().any(|name| {
+        clean.rfind(name).is_some_and(|at| {
+            let (before, after) = (clean[..at].trim_end(), clean[at + name.len()..].trim());
+            !after.is_empty() || !(before.is_empty() || before.ends_with(['-', '–', '—']))
+        })
+    })
+}
+
+/// The titles as Firefox's own language files put them together on Windows.
+#[test]
+fn firefox_says_private_in_its_own_language() {
+    let name = "Mozilla Firefox";
+    let private = [
+        format!("{name} Private Browsing"), format!("{name} Privater Modus"), format!("{name} Navegación privada"),
+        format!("Navegación Privada de {name}"), format!("Приватный просмотр {name}"), format!("{name} 隐私浏览"),
+        format!("{name} 隱私瀏覽模式"), format!("{name} プライベートブラウジング"), format!("{name} 사생활 보호 모드"),
+        format!("Navigation privée de {name}"), format!("{name} Navigazione anonima"), format!("{name} — navegação privativa"),
+        format!("Navegação privada do {name}"), format!("{name} — tryb prywatny"), format!("{name}-privénavigatie"),
+        format!("Приватний перегляд {name}"), format!("{name} Gizli Gezinti"), format!("{name} Privat surfning"),
+        format!("Anonymní prohlížení {name}u"), format!("Anonymní prohlížení — {name}"), format!("{name} privát böngészés"),
+        format!("{name} Privat browsing"), format!("{name} Privat nettlesing"), format!("{name} — Yksityinen selaus"),
+        format!("Ιδιωτική περιήγηση {name}"), format!("{name} Navigare privată"), format!("{name} Поверително сърфиране"),
+        format!("{name} التصفح الخاص"), format!("גלישה פרטית של {name}"), format!("{name} duyệt web riêng tư"),
+        format!("Meramban Privat {name}"), format!("Súkromné prehliadanie {name}u"), format!("{name} (Navegació privada)"),
+        format!("{name} privatno pregledavanje"), format!("{name}: Zasebno brskanje"), format!("{name} - приватно прегледање"),
+        format!("การเรียกดูแบบส่วนตัวใน {name}"), format!("Тамошобинии хусусии «{name}»"),
+    ];
+    for end in &private {
+        for title in [end.clone(), format!("Garden — {end}"), format!("Garden — Work — {end}")] {
+            assert!(private_caption("firefox.exe", &title), "{title}");
+            // By its words alone too, for the relatives whose name isn't known for sure.
+            let other = title.replace(name, "Sample");
+            for exe in ["firefox.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "zen.exe"] {
+                assert!(private_caption(exe, &other), "{exe}: {other}");
+            }
+        }
+    }
+    // A wording nobody listed, beside the name.
+    for title in ["Garden — Mozilla Firefox Sample words", "Garden — Sample words Mozilla Firefox", "Garden — LibreWolf Sample words", "Garden — Zen Browser Sample words"] {
+        assert!(private_caption("firefox.exe", title), "{title}");
+    }
+    // Normal windows stay recorded, pages about a browser too.
+    for title in ["Mozilla Firefox", "Garden — Mozilla Firefox", "Garden – Mozilla Firefox", "Garden - Mozilla Firefox", "Garden — Work — Mozilla Firefox",
+        "Mozilla Firefox 150 is here — Mozilla Firefox", "\u{200f}Garden — Mozilla Firefox\u{200e}", "Garden — LibreWolf", "LibreWolf",
+        "Garden — Zen Browser", "Garden — Waterfox", "Garden — Waterfox Classic", "Garden — Firefox Developer Edition", "Garden — Firefox Nightly", "Library"] {
+        assert!(!private_caption("firefox.exe", title), "{title}");
+    }
+}
+
+/// Chromium's own words for the title, which it tells screen readers.
+#[test]
+fn chrome_in_traditional_chinese() {
+    assert!(private_caption("chrome.exe", "範例 - Google Chrome (無痕模式)"));
+    assert!(!private_caption("chrome.exe", "範例 - Google Chrome"));
 }
 
 #[test]
@@ -253,6 +332,11 @@ fn the_language_changes_nothing_about_what_is_recorded() {
         (r"C:\Made up\chrome.exe", "例 - Google Chrome (シークレット)", true),
         (r"C:\Made up\chrome.exe", "예 - Google Chrome (시크릿)", true),
         (r"C:\Tor Browser\Browser\firefox.exe", "Search — Tor Browser", true),
+        (r"C:\Made up\firefox.exe", "Пример — Приватный просмотр Mozilla Firefox", true),
+        (r"C:\Made up\firefox.exe", "예 — Mozilla Firefox 사생활 보호 모드", true),
+        (r"C:\Made up\firefox.exe", "範例 — Mozilla Firefox 隱私瀏覽模式", true),
+        (r"C:\Made up\chrome.exe", "範例 - Google Chrome (無痕模式)", true),
+        (r"C:\Made up\firefox.exe", "Garden — Mozilla Firefox", false),
         (r"C:\Made up\firefox.exe", "Garden — Firefox", false),
         (r"C:\Made up\editor.exe", "Notes about private browsing", false),
     ];
