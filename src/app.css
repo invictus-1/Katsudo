@@ -169,6 +169,10 @@ body { overflow: hidden; user-select: none; }
 /* Other languages have longer names and numbers ("4,6 Mio."). */
 :root:not(:lang(en)) .rh-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 :root:not(:lang(en)) .kt-tl-label { width: 116px; }
+:root:not(:lang(en)) .kt-stat { container-type: inline-size; }
+:root:not(:lang(en)) .kt-stat-value .counter-xl { font-size: min(40px, 17cqi); white-space: nowrap; }
+/* A weekday as a title: Russian and Spanish write it small. */
+.hero-title::first-letter, .page h1::first-letter { text-transform: uppercase; }
 :root:not(:lang(en)) .kt-seg { max-width: 100%; flex-wrap: wrap; }
 .rh-sessions tbody tr:not(.rh-detail) { cursor: pointer; }
 .rh-sessions tbody tr:not(.rh-detail):hover, .rh-sessions tr.is-open { background: var(--surface-300); }

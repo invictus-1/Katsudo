@@ -80,6 +80,7 @@
 [data-theme="arcade"] .wr-headline { font-size: 5.4cqw; }
 [data-theme="arcade"] .wr-year { font-size: 20cqw; letter-spacing: 0; background: none; color: var(--amber-ink); text-shadow: 1.4cqw 1.4cqw 0 var(--rose), 0 0 6cqw var(--cyan); }
 [data-theme="arcade"] .wr-cover-facts b { font-size: 5.6cqw; }
+[data-theme="arcade"]:not(:lang(en)) .wr-big { font-size: 9.5cqw; }
 
 [data-theme="synthwave"] .wr-card { background: linear-gradient(180deg, #0b0920 0%, #1d1248 55%, #4a1d5e 100%); border-color: color-mix(in srgb, #ff6ec7 60%, transparent); }
 [data-theme="synthwave"] .wr-card::before { content: ""; position: absolute; left: -20%; right: -20%; bottom: 0; height: 22%; pointer-events: none; opacity: .5;
@@ -96,3 +97,6 @@
 [data-theme="beige"] .wr-list li, [data-theme="beige"] .wr-versus div { border-radius: 0; }
 
 [data-theme="light"] .wr-card { background: linear-gradient(160deg, var(--surface-100), var(--surface-300)); }
+
+/* "2,3 Mio." is longer than "2.3M", and this era's letters are wide. */
+[data-theme="signal"]:not(:lang(en)) .wr-big { font-size: 12cqw; }
