@@ -263,6 +263,15 @@ fn the_language_changes_nothing_about_what_is_recorded() {
             assert_eq!(skip_window(true, Some(&fg)), private, "{l:?}: {title}");
             assert!(!skip_window(false, Some(&fg)) && never(&HashSet::from(["firefox.exe".into()]), Some(&fg)) == exe.ends_with("firefox.exe"));
         }
+        // Every browser Katsudō knows, with a marked window, one without a title, and a plain one.
+        for (exe, name) in BROWSERS {
+            for (title, private) in [("Sample (InPrivate)", true), ("Beispiel (Inkognito)", true), ("", true), ("Garden", exe == "mullvadbrowser.exe")] {
+                let fg = win::Foreground { exe_path: format!(r"C:\Made up\{exe}"), title: title.into(), window: (0, 0) };
+                assert_eq!(skip_window(true, Some(&fg)), private, "{l:?}: {name}: {title}");
+            }
+            assert!(never_list(&format!(r#"["{exe}"]"#)).unwrap().contains(exe));
+        }
+        assert!(never_list(r#"["editor.exe"]"#).is_err());
     }
 }
 
