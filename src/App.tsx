@@ -289,7 +289,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
         <div className="brand"><Hanko /><span>Katsudō</span></div>
         <button className="nav-search" onClick={() => setPalette(true)}>
           <Icon name="search" />
-          <span>{t('Search')}</span>{' '}
+          <span>{t('Search')}</span><i className="apart"> </i>
           <kbd className="kt-kbd">{t('Ctrl')} K</kbd>
         </button>
         <nav className="nav">
