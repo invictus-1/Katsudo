@@ -1280,7 +1280,7 @@
  ],
  "{n} presses are on keys the keyboard map can't place yet. They count in every total and are kept for later.": "有 {n} 次按键所在的键，键盘图暂时还放不进去。它们会计入所有总数，并保留到以后使用。",
  "{n} sessions": [
-  "{n} 局"
+  "{n} 次"
  ],
  "{n} short detours": [
   "{n} 次短暂走开"
