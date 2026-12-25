@@ -54,6 +54,8 @@ Each import shows what it found first, backs up Katsudō, runs in one transactio
 
 **Goals and limits** are there if you want them, off until you turn them on in Settings: a daily target or cap for an app or a tag (at least 2 h of writing, at most 1 h of a game), a meter for each on Today, and a small note when one is reached.
 
+**English, Deutsch, Español, Русский, 中文, 日本語 and 한국어.** In the language of Windows, or the one you choose in Settings.
+
 ## Sixteen eras (and a Mixtape)
 
 From 1645 to somewhere else. Every era is a full theme with its own type, art, animated welcome and kanji. Switching era plays a piece of the one you pick: a CRT power-off into Phosphor, a pixel dissolve into Arcade, a VHS tracking roll into Synthwave, a Windows 95 window zooming open into Beige Box. Animations are CSS-only, pause when the window is hidden and respect Windows reduced motion; Mixtape picks a different era each day, Shuffle a new one every time you open Katsudō, and Day and night keeps one era for the day and another for the night, changing by the clock.
