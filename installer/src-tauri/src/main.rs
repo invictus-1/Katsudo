@@ -604,7 +604,7 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     stop_app(app, &dir, 0.08);
 
     emit(app, 0.15, key("unpacking katsudo.exe"), format!("({:.1} MB)", APP_SIZE.parse::<f64>().unwrap_or(0.0) / 1e6));
-    std::fs::create_dir_all(&dir).with_context(|| fill("Couldn\'t create {path}", &[("path", &dir.display())]))?;
+    std::fs::create_dir_all(&dir).with_context(|| fill("Couldn't create {path}", &[("path", &dir.display())]))?;
     let exe = dir.join(APP_EXE);
     let bytes = miniz_oxide::inflate::decompress_to_vec(PAYLOAD).map_err(|e| anyhow::anyhow!("{} ({e:?})", tr("The installer is damaged.")))?;
     put_program(app, &dir, &bytes)?;
@@ -613,15 +613,15 @@ fn do_install(app: Option<&AppHandle>, o: &Options) -> anyhow::Result<String> {
     let me = std::env::current_exe()?;
     let uninstaller = dir.join(UNINSTALL_EXE);
     if me != uninstaller {
-        put_file(&uninstaller, std::fs::File::open(&me)?).with_context(|| fill("Couldn\'t write {path}", &[("path", &uninstaller.display())]))?;
+        put_file(&uninstaller, std::fs::File::open(&me)?).with_context(|| fill("Couldn't write {path}", &[("path", &uninstaller.display())]))?;
     }
     emit(app, 0.55, key("uninstall.exe written"), "");
     let licences = dir.join("licences");
     if !direct(&licences) { anyhow::bail!(tr("The licence folder is redirected.")); }
-    std::fs::create_dir_all(&licences).with_context(|| fill("Couldn\'t create {path}", &[("path", &licences.display())]))?;
+    std::fs::create_dir_all(&licences).with_context(|| fill("Couldn't create {path}", &[("path", &licences.display())]))?;
     for (name, packed) in LICENCES {
         let text = miniz_oxide::inflate::decompress_to_vec(packed).map_err(|e| anyhow::anyhow!("{} ({e:?})", tr("The installer is damaged.")))?;
-        put_file(&licences.join(name), &text[..]).with_context(|| fill("Couldn't write {path}", &[("path", name)]))?;
+        put_file(&licences.join(name), &text[..]).with_context(|| fill("Couldn't write {path}", &[("path", &name)]))?;
     }
 
     for old in shortcut_paths().into_iter().filter(|p| direct(p)) {

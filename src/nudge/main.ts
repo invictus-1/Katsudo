@@ -31,7 +31,7 @@ import '../ds/katsudo.css';
 import '../themes/themes.css';
 import './nudge.css';
 import { useWordFonts } from '../wordfonts';
-import { duration as lasted, lang, loadWords, span, t } from '../words';
+import { duration as lasted, lang, loadWords, span, t, type Words } from '../words';
 
 interface Nudge { kind: string; name: string; minutes: number; secs: number; kpm: number; heavy: boolean; era: string }
 const AUTO_CLOSE_MS = 45_000;
@@ -57,7 +57,7 @@ function words(n: Nudge): [string, string, [string, string][]] {
 }
 
 async function main() {
-  await loadWords(() => invoke<string>('words'));
+  await loadWords(() => invoke<Words>('words'));
   useWordFonts(lang);
   const n = await invoke<Nudge | null>('get_nudge');
   if (!n) return respond('ignored');

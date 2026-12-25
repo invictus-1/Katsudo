@@ -3,6 +3,7 @@
 // On the desktop nobody sees: python -X utf8 Security/fast/desk.py --seconds 100 node 活動/scripts/page.e2e.mjs <katsudo.exe> <an empty folder> <katsudo.db from scripts/demo-data.py>
 // KATSUDO_DEMO=1: nothing done on this PC is recorded. Never the installed copy or its data.
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -95,7 +96,15 @@ const recorded = () => {
   const db = new DatabaseSync(path.join(data, 'katsudo.db'), { readOnly: true });
   try {
     const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name").all().map((r) => r.name);
-    return JSON.stringify(names.filter((n) => n !== 'meta' && !n.startsWith('search')).map((n) => [n, Object.values(db.prepare(`SELECT COUNT(*), TOTAL(rowid) FROM "${n}"`).get())]))
+    return JSON.stringify(names.filter((n) => n !== 'meta' && !n.startsWith('search')).map((n) => {
+      // Every row and all that is in it, added up so that the order doesn't matter.
+      let rows = 0, sum = 0n;
+      for (const row of db.prepare(`SELECT * FROM "${n}"`).iterate()) {
+        rows++;
+        sum += createHash('md5').update(JSON.stringify(Object.values(row))).digest().readBigUInt64LE();
+      }
+      return [n, rows, String(sum)];
+    }))
       + JSON.stringify(db.prepare('SELECT name FROM app ORDER BY id').all());
   } finally { db.close(); }
 };

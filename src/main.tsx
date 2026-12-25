@@ -34,7 +34,7 @@ import './themes/themes.css';
 import './themes/detail.css';
 import { watchPage } from './problems';
 import { useWordFonts } from './wordfonts';
-import { lang, loadWords } from './words';
+import { lang, loadWords, type Words } from './words';
 import { installTooltips } from './tooltip';
 
 watchPage();
@@ -51,7 +51,7 @@ if (!import.meta.env.DEV) {
 }
 
 // The words first: what the pages are made of holds texts from the start.
-loadWords(() => invoke<string>('words')).then(() => {
+loadWords(() => invoke<Words>('words')).then(() => {
   useWordFonts(lang);
   return import('./start');
 });

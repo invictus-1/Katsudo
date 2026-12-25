@@ -8,7 +8,7 @@
 
 export type Values = Record<string, string | number>;
 type Table = Record<string, string | string[]>;
-interface Words { lang: string; table: Table; en: Table }
+export interface Words { lang: string; table: Table; en: Table }
 
 export let lang = 'en';
 let table: Table = {};
@@ -28,10 +28,10 @@ export function useWords(w: Words) {
   if (typeof document !== 'undefined') document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
 }
 
-/** Gets the words from Katsudō. If that fails the page is in English, which is better than none. */
-export async function loadWords(get: () => Promise<string>) {
+/** Gets the words from Katsudō, which come ready to use. If that fails the page is in English, which is better than none. */
+export async function loadWords(get: () => Promise<Words>) {
   try {
-    useWords(JSON.parse(await get()));
+    useWords(await get());
   } catch { /* English */ }
 }
 

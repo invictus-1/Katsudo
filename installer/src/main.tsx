@@ -12,10 +12,10 @@ import '../../src/ds/katsudo.css';
 import '../../src/themes/themes.css';
 import './setup.css';
 import { useWordFonts } from '../../src/wordfonts';
-import { lang, loadWords } from '../../src/words';
+import { lang, loadWords, type Words } from '../../src/words';
 
 // The words first: the pages hold texts from the start.
-loadWords(() => invoke<string>('words')).then(() => {
+loadWords(() => invoke<Words>('words')).then(() => {
   useWordFonts(lang);
   return import('./start');
 });

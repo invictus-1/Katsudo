@@ -166,6 +166,10 @@ body { overflow: hidden; user-select: none; }
 .rh-axis { display: flex; justify-content: space-between; color: var(--ink-faint); }
 .rh-bests { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 720px), 1fr)); gap: var(--space-4); }
 .rh-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+/* Other languages have longer names and numbers ("4,6 Mio."). */
+:root:not(:lang(en)) .rh-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+:root:not(:lang(en)) .kt-tl-label { width: 116px; }
+:root:not(:lang(en)) .kt-seg { max-width: 100%; flex-wrap: wrap; }
 .rh-sessions tbody tr:not(.rh-detail) { cursor: pointer; }
 .rh-sessions tbody tr:not(.rh-detail):hover, .rh-sessions tr.is-open { background: var(--surface-300); }
 .rh-detail td { padding: var(--space-3) var(--space-4) var(--space-4); }
@@ -237,7 +241,7 @@ body { overflow: hidden; user-select: none; }
 .skip-link { position: fixed; left: 12px; top: -48px; z-index: 300; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--amber); color: var(--on-data);
   font: 600 14px/1.2 var(--font-sans); text-decoration: none; transition: top .15s; }
 .skip-link:focus { top: 12px; }
-.rh-row-btn { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.rh-row-btn { padding: 0; border: 0; white-space: nowrap; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .rh-row-btn:hover { text-decoration: underline; }
 /* Windows' "Show animations" off: nothing loops or slides anywhere, not just in the art. */
 @media (prefers-reduced-motion: reduce) {
