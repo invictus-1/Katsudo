@@ -13,6 +13,17 @@ import { reopen } from '../reopen';
 
 const SCALES = [90, 100, 115, 130, 150, 175];
 
+/** One era to choose. Its texts are its name in one piece: from the button alone a screen reader says "Ronin1645The Musashi era". */
+function EraCard({ on, onClick, swatches, name, era, blurb }: { on: boolean; onClick: () => void; swatches: string[]; name: string; era: string; blurb: string }) {
+  return (
+    <button type="button" className={`theme-card${on ? ' is-on' : ''}`} aria-pressed={on} aria-label={[name, era, blurb].join(', ')} onClick={onClick}>
+      <div className="theme-swatches">{swatches.map((c, i) => <i key={i} style={{ background: c }} />)}</div>
+      <div className="row"><span className="text-strong">{name}</span><span className="data-sm theme-era">{era}</span></div>
+      <span className="text-small muted">{blurb}</span>
+    </button>
+  );
+}
+
 export function SettingsView({ status, appearance, onAppearance }: {
   status: Status | null;
   appearance: Appearance;
@@ -89,34 +100,15 @@ export function SettingsView({ status, appearance, onAppearance }: {
 
       <Panel title={t('Era')}>
         <div className="themes">
-          {THEMES.map((e) => (
-            <button key={e.id} type="button" className={`theme-card${appearance.theme === e.id ? ' is-on' : ''}`}
-              aria-pressed={appearance.theme === e.id} onClick={() => set({ theme: e.id }, 'theme', e.id)}>
-              <div className="theme-swatches">{e.swatches.map((c) => <i key={c} style={{ background: c }} />)}</div>
-              <div className="row"><span className="text-strong">{e.name}</span><i className="apart"> </i><span className="data-sm theme-era">{e.era}</span></div><i className="apart"> </i>
-              <span className="text-small muted">{e.blurb}</span>
-            </button>
-          ))}
-          <button type="button" className={`theme-card${appearance.theme === 'mixtape' ? ' is-on' : ''}`}
-            aria-pressed={appearance.theme === 'mixtape'} onClick={() => set({ theme: 'mixtape' }, 'theme', 'mixtape')}>
-            <div className="theme-swatches">{THEMES.map((t) => <i key={t.id} style={{ background: t.swatches[1] }} />)}</div>
-            <div className="row"><span className="text-strong">{t('Mixtape')}</span><i className="apart"> </i><span className="data-sm theme-era">{t('Every era')}</span></div><i className="apart"> </i>
-            <span className="text-small muted">{t('A different era each day. Today: {name}.', { name: eraOf(today).name })}</span>
-          </button>
-          <button type="button" className={`theme-card${appearance.theme === 'shuffle' ? ' is-on' : ''}`}
-            aria-pressed={appearance.theme === 'shuffle'} onClick={() => set({ theme: 'shuffle' }, 'theme', 'shuffle')}>
-            <div className="theme-swatches">{[...THEMES].reverse().map((t) => <i key={t.id} style={{ background: t.swatches[2] }} />)}</div>
-            <div className="row"><span className="text-strong">{t('Shuffle')}</span><i className="apart"> </i><span className="data-sm theme-era">{t('Every era')}</span></div><i className="apart"> </i>
-            <span className="text-small muted">{appearance.theme === 'shuffle'
+          {THEMES.map((e) => <EraCard key={e.id} on={appearance.theme === e.id} onClick={() => set({ theme: e.id }, 'theme', e.id)} swatches={e.swatches} name={e.name} era={e.era} blurb={e.blurb} />)}
+          <EraCard on={appearance.theme === 'mixtape'} onClick={() => set({ theme: 'mixtape' }, 'theme', 'mixtape')} swatches={THEMES.map((e) => e.swatches[1])}
+            name={t('Mixtape')} era={t('Every era')} blurb={t('A different era each day. Today: {name}.', { name: eraOf(today).name })} />
+          <EraCard on={appearance.theme === 'shuffle'} onClick={() => set({ theme: 'shuffle' }, 'theme', 'shuffle')} swatches={[...THEMES].reverse().map((e) => e.swatches[2])}
+            name={t('Shuffle')} era={t('Every era')} blurb={appearance.theme === 'shuffle'
               ? t('A new era, picked at random, every time you open Katsudō. Now: {name}.', { name: eraOf(resolveTheme('shuffle')).name })
-              : t('A new era, picked at random, every time you open Katsudō.')}</span>
-          </button>
-          <button type="button" className={`theme-card${appearance.theme === 'daynight' ? ' is-on' : ''}`}
-            aria-pressed={appearance.theme === 'daynight'} onClick={() => set({ theme: 'daynight' }, 'theme', 'daynight')}>
-            <div className="theme-swatches">{[...eraOf(clock.day).swatches, ...eraOf(clock.night).swatches].map((c, i) => <i key={i} style={{ background: c }} />)}</div>
-            <div className="row"><span className="text-strong">{t('Day and night')}</span><i className="apart"> </i><span className="data-sm theme-era">{t('By the clock')}</span></div><i className="apart"> </i>
-            <span className="text-small muted">{t('{day} from {dayAt}, {night} from {nightAt}.', { day: eraOf(clock.day).name, dayAt: clock.dayAt, night: eraOf(clock.night).name, nightAt: clock.nightAt })}</span>
-          </button>
+              : t('A new era, picked at random, every time you open Katsudō.')} />
+          <EraCard on={appearance.theme === 'daynight'} onClick={() => set({ theme: 'daynight' }, 'theme', 'daynight')} swatches={[...eraOf(clock.day).swatches, ...eraOf(clock.night).swatches]}
+            name={t('Day and night')} era={t('By the clock')} blurb={t('{day} from {dayAt}, {night} from {nightAt}.', { day: eraOf(clock.day).name, dayAt: clock.dayAt, night: eraOf(clock.night).name, nightAt: clock.nightAt })} />
         </div>
         {appearance.theme === 'daynight' && (
           <div className="dn-row">

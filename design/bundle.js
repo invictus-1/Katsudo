@@ -397,10 +397,11 @@
   function NavItem(p) {
     return h(p.href ? 'a' : 'button', {
       type: p.href ? undefined : 'button', href: p.href, onClick: p.onClick,
-      className: cx('kt-nav', p.active && 'is-active', p.className), 'aria-current': p.active ? 'page' : undefined
+      className: cx('kt-nav', p.active && 'is-active', p.className), 'aria-current': p.active ? 'page' : undefined,
+      'aria-label': [p.label, p.count, p.kbd].filter(function (x) { return x != null; }).join(', ') // else a screen reader says "Timeline2"
     },
       p.icon ? h(Icon, { name: p.icon }) : null,
-      h('span', { className: 'kt-nav-label' }, p.label), h('i', { className: 'apart' }, ' '), // read as words of their own; nothing of it is seen
+      h('span', { className: 'kt-nav-label' }, p.label),
       p.count != null ? h('span', { className: 'kt-nav-count data-sm' }, p.count) : null,
       p.kbd ? h(Kbd, null, p.kbd) : null);
   }

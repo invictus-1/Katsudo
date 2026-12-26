@@ -287,9 +287,9 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{t('Skip to content')}</a>
       <aside className="sidebar">
         <div className="brand"><Hanko /><span>Katsudō</span></div>
-        <button className="nav-search" onClick={() => setPalette(true)}>
+        <button className="nav-search" aria-label={`${t('Search')}, ${t('Ctrl')} K`} onClick={() => setPalette(true)}>
           <Icon name="search" />
-          <span>{t('Search')}</span><i className="apart"> </i>
+          <span>{t('Search')}</span>
           <kbd className="kt-kbd">{t('Ctrl')} K</kbd>
         </button>
         <nav className="nav">
