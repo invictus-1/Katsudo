@@ -49,6 +49,9 @@ windows = { version = "0.58", features = [
   "Win32_Security_Authorization",
   "Win32_System_DataExchange",
   "Win32_System_Registry",
+  "Win32_System_EventLog",
+  "Win32_UI_Input_XboxController",
+  "Win32_Devices_HumanInterfaceDevice",
 ] }
 
 [profile.release]

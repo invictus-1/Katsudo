@@ -6,6 +6,7 @@ import { RANGE_OPTIONS, rangeDays, rangeName, type RangeId } from './range';
 import { LivePanel } from './Widgets';
 import { MouseHeatmap, type MouseMetric } from './MouseMap';
 import { HandsPanel } from './Hands';
+import { PadPanel } from './Pad';
 import { keyLabel } from '../hands';
 import { num, percent, t, tn } from '../words';
 
@@ -151,6 +152,7 @@ export function InputView({ firstDay, undated }: { firstDay: string | null; unda
         <HandsPanel keys={keys.data} apps={appKeys.data ?? []} label={rangeLabel ?? ''} keyMap={keyMap}
           clicks={(days.data ?? []).reduce((s, d) => s + d.clicks, 0)} scrolls={(days.data ?? []).reduce((s, d) => s + d.scrolls, 0)} />
       )}
+      <PadPanel from={from} to={to} label={rangeLabel ?? ''} />
       <Panel title={`${t('Mouse')} · ${rangeLabel}`}
         action={<Segmented size="sm" label={t('Mouse heatmap')} options={MOUSE_METRICS} value={mouseMetric} onChange={(v) => setMouseMetric(v as MouseMetric)} />}>
         {mouse.data && mouseTotal > 0 ? (

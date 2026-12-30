@@ -2,7 +2,7 @@ import type * as React from 'react';
 
 /** Data tones. Each maps to one metric: amber = Time, cyan = Keys, rose = Clicks, lime = Network, sky = Uptime / third-party. */
 export type DataTone = 'amber' | 'cyan' | 'rose' | 'lime' | 'sky';
-export type IconName = 'clock' | 'keyboard' | 'mouse' | 'network' | 'timeline' | 'calendar' | 'apps' | 'tag' | 'import' | 'export' | 'backup' | 'database' | 'lock' | 'search' | 'settings' | 'check' | 'alert' | 'pause' | 'play' | 'chevron' | 'star' | 'flag' | 'rhythm' | 'dot';
+export type IconName = 'clock' | 'keyboard' | 'mouse' | 'network' | 'timeline' | 'calendar' | 'apps' | 'tag' | 'import' | 'export' | 'backup' | 'database' | 'lock' | 'search' | 'settings' | 'check' | 'alert' | 'pause' | 'play' | 'chevron' | 'star' | 'flag' | 'rhythm' | 'power' | 'dot';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   /** quiet (default keycap), primary (amber, once per view), ghost (toolbar), danger (destructive). */
@@ -135,7 +135,7 @@ export interface KeyboardHeatmapProps {
 }
 export declare function KeyboardHeatmap(props: KeyboardHeatmapProps): React.ReactElement;
 
-export interface UsageItem { name: string; seconds?: number; /** Overrides the formatted duration, e.g. "8,214 keys". */ value?: string; meta?: string; tone?: DataTone | 'idle' }
+export interface UsageItem { name: string; seconds?: number; /** Overrides the formatted duration, e.g. "8,214 keys". */ value?: string; meta?: string; tone?: DataTone | 'idle'; /** In place of the name's first letter. */ icon?: IconName }
 export interface UsageListProps { items: UsageItem[] }
 export declare function UsageList(props: UsageListProps): React.ReactElement;
 

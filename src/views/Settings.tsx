@@ -171,8 +171,8 @@ export function SettingsView({ status, appearance, onAppearance }: {
             <Switch defaultChecked={autostart.data} label={t('Start with Windows')}
               hint={t('Opens in the tray when you sign in, so no day goes untracked. Closing the window keeps it running.')}
               onChange={(v) => api.setAutostart(v).catch(() => autostart.reload())} />
-            <Switch disabled={saving} checked={saved.track_input ?? data.track_input} label={t('Count keys and clicks')}
-              hint={t('Counts presses per key and per app. Never records what you type or in what order.')}
+            <Switch disabled={saving} checked={saved.track_input ?? data.track_input} label={t('Count keys, clicks and controller buttons')}
+              hint={t('Counts presses per key, per controller button and per app. Never records what you type or in what order.')}
               onChange={(v) => record('track_input', v)} />
             <Switch checked={admin.data.wanted} label={t('Count in apps run as administrator')} hint={adminHint} onChange={setAdmin} />
             <Switch defaultChecked={data.presence_aware} label={t('Calls and videos count as present')}

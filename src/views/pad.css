@@ -1,0 +1,15 @@
+/* The controller on the Input page. */
+.pad { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto; }
+.pad-body { fill: var(--surface-300); stroke: var(--line-strong); stroke-width: 1.5; }
+.pad-well { fill: var(--surface-100); stroke: var(--line-strong); stroke-width: 1.5; }
+.pad-b > :first-child { stroke: var(--line-strong); stroke-width: 1.5; transition: fill .3s; }
+.pad-b:hover > :first-child { stroke: var(--focus); stroke-width: 2.5; }
+.pad-b text { font-family: var(--font-mono); font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.pad-h0 { fill: var(--heat-0); } .pad-h0 text { fill: var(--ink-muted); }
+.pad-h1 { fill: var(--heat-1); } .pad-h1 text { fill: var(--ink); }
+.pad-h2 { fill: var(--heat-2); } .pad-h2 text { fill: var(--ink); }
+.pad-h3 { fill: var(--heat-3); } .pad-h3 text { fill: var(--on-heat); }
+.pad-h4 { fill: var(--heat-4); } .pad-h4 text { fill: var(--on-heat); }
+.pad-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.pad-list li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); padding: 8px 10px; border-radius: var(--radius-sm); }
+.pad-note { margin: var(--space-3) 0 0; text-align: center; }

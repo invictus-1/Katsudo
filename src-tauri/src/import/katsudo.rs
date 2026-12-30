@@ -161,7 +161,7 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
     // same PC are a different import, and stay).
     let old: Vec<i64> = tx.prepare("SELECT id FROM source WHERE device = ?1 AND kind = ?2")?.query_map(params![device, KIND], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for s in &old {
-        for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session"] {
+        for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session", "pad_day"] {
             tx.execute(&format!("DELETE FROM {table} WHERE source = ?1"), [s])?;
         }
         tx.execute("DELETE FROM source WHERE id = ?1", [s])?;
@@ -253,6 +253,16 @@ fn copy_pc(src: &Connection, tx: &Connection, ctx: &Ctx, path: &str) -> Result<V
                 } else {
                     ins.execute(params![day, hour, s, r.get::<_, i64>(3)?])?;
                 }
+                Ok(())
+            })?;
+        }
+        // An older Katsudō there doesn't have controllers yet.
+        if super::has_table(src, "pad_day") {
+            let mut ins = tx.prepare("INSERT INTO pad_day (day, source, app_id, kind, button, count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                ON CONFLICT (day, source, app_id, kind, button) DO UPDATE SET count = count + excluded.count")?;
+            copy(src, &format!("SELECT day, source, app_id, kind, button, count FROM pad_day WHERE source IN ({ids})"), ctx, tr("Controllers"), |r| {
+                let a: i64 = r.get(2)?;
+                ins.execute(params![r.get::<_, String>(0)?, sources[&r.get::<_, i64>(1)?], if a == 0 { 0 } else { app(a) }, r.get::<_, i64>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?])?;
                 Ok(())
             })?;
         }

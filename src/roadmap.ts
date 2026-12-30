@@ -70,6 +70,10 @@ export const ROADMAP: RoadmapItem[] = [
   { id: 'aware', stage: 'done', area: 'Tracking', version: '1.0', title: t('Meeting and media awareness'), blurb: t('A call (microphone or camera in use) or a video keeping the screen on counts as present, not away; break nudges wait for calls to end.') },
   { id: 'multi-pc', stage: 'done', area: 'Data', version: '1.0', title: t('Several PCs, one history'), blurb: t('Export a PC and import it on another, or point every PC at one sync folder: each PC\'s history adds up, and nothing goes through any cloud of ours.') },
 
+  // ---- 1.12 ----
+  { id: 'controllers', stage: 'done', area: 'Tracking', version: '1.12', title: t('Controllers'), blurb: t('Presses per button and per game, on a drawn Xbox or PlayStation controller; others by number. Playing with one counts as being here.') },
+  { id: 'uptime', stage: 'done', area: 'Insight', version: '1.12', title: t('Uptime and days in a row'), blurb: t('Longest and shortest uptime, every start with its kind, and how many days in a row your PC was on. Knows Fast Startup, hibernation and sleep.') },
+
   // ---- 1.5 ----
   { id: 'goals', stage: 'done', area: 'Tracking', version: '1.5', title: t('Goals and limits'), blurb: t('A daily target or cap for an app or a tag: at least 2 h of writing, at most 1 h of a game. Off until you turn it on in Settings; Today then shows how each one is going, with a small note above the tray when one is reached.') },
   { id: 'weekly', stage: 'done', area: 'Insight', version: '1.5', title: t('Weekly statement'), blurb: t('The receipt for a whole week: a line per day, the items and departments of the week, time in flow, and how it compares with the week before. Print it or save it as an image.') },

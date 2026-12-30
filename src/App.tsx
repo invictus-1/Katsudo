@@ -22,6 +22,7 @@ import { SettingsView } from './views/Settings';
 import { Roadmap } from './views/Roadmap';
 import { Palette, type Command } from './views/Palette';
 import { CrashNotice, openAtProblems } from './views/Problems';
+import { Uptime } from './views/Uptime';
 import { WrappedView } from './views/Wrapped';
 import { CompareView } from './views/Compare';
 import { TagsView } from './views/Tags';
@@ -31,7 +32,7 @@ import { Hanko, PAGE_KANJI } from './kanji';
 import { key, t } from './words';
 import { reopened } from './reopen';
 
-type View = 'today' | 'timeline' | 'apps' | 'input' | 'rhythm' | 'network' | 'wrapped' | 'compare' | 'tags' | 'flow' | 'import' | 'backups' | 'roadmap' | 'settings';
+type View = 'today' | 'timeline' | 'apps' | 'input' | 'rhythm' | 'network' | 'uptime' | 'wrapped' | 'compare' | 'tags' | 'flow' | 'import' | 'backups' | 'roadmap' | 'settings';
 
 const NAV: { id: View; label: string; icon: IconName; kbd?: string }[] = [
   { id: 'today', label: t('Today'), icon: 'clock', kbd: '1' },
@@ -40,6 +41,7 @@ const NAV: { id: View; label: string; icon: IconName; kbd?: string }[] = [
   { id: 'input', label: t('Input'), icon: 'keyboard', kbd: '4' },
   { id: 'rhythm', label: t('Rhythm'), icon: 'rhythm', kbd: '5' },
   { id: 'network', label: t('Network'), icon: 'network' },
+  { id: 'uptime', label: t('Uptime'), icon: 'power' },
   { id: 'wrapped', label: t('Year in review'), icon: 'calendar' },
   { id: 'compare', label: t('Compare'), icon: 'timeline' },
   { id: 'tags', label: t('Tags'), icon: 'tag' },
@@ -311,7 +313,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
       {/* The keyboard stays where it is when the page changes, so a screen reader is told which one is there now. */}
       <p className="page-said" role="status">{[...NAV, ...NAV_DATA].find((n) => n.id === view)?.label}</p>
       <main id="main" tabIndex={-1} className="main" style={{ ['--page-kanji' as string]: `"${PAGE_KANJI[view] ?? ''}"` }}>
-        {view === 'today' && <Today theme={theme} bootedAt={s?.booted_at ?? null} />}
+        {view === 'today' && <Today theme={theme} bootedAt={s?.booted_at ?? null} asleep={s?.asleep_secs ?? 0} />}
         {view === 'timeline' && <TimelineView key={`${timelineDay ?? 'today'}-${timelineOpened}`} initialDay={timelineDay ?? undefined} />}
         {view === 'apps' && <Applications firstDay={s?.first_day ?? null} />}
         {view === 'input' && <InputView firstDay={s?.first_day ?? null} undated={s?.undated ?? null} />}
@@ -321,6 +323,7 @@ function Shell({ appearance, onAppearance }: { appearance: Appearance; onAppeara
         {view === 'tags' && <TagsView firstDay={s?.first_day ?? null} />}
         {view === 'flow' && <FlowView firstDay={s?.first_day ?? null} />}
         {view === 'network' && <Network firstDay={s?.first_day ?? null} undated={s?.undated ?? null} />}
+        {view === 'uptime' && <Uptime />}
         {view === 'import' && <Import onImported={status.reload} sources={s?.sources ?? []} />}
         {view === 'backups' && <Backups dataDir={s?.data_dir ?? ''} />}
         {view === 'roadmap' && <Roadmap />}

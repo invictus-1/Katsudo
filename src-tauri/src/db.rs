@@ -102,6 +102,15 @@ CREATE TABLE IF NOT EXISTS key_app_day (
   day TEXT NOT NULL, app_id INTEGER NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL,
   PRIMARY KEY (day, app_id, key)
 ) WITHOUT ROWID;
+-- Presses per controller button per app per day. kind: 0 Xbox, 1 PlayStation, 2 any other.
+CREATE TABLE IF NOT EXISTS pad_day (
+  day TEXT NOT NULL, source INTEGER NOT NULL, app_id INTEGER NOT NULL, kind INTEGER NOT NULL, button TEXT NOT NULL,
+  count INTEGER NOT NULL, PRIMARY KEY (day, source, app_id, kind, button)
+) WITHOUT ROWID;
+-- When this PC was on (see uptime.rs): each start, and each time it slept. No end while it lasts;
+-- kind: 0 full, 1 Fast Startup, 2 out of hibernation; seen: when Katsudō last saw it on.
+CREATE TABLE IF NOT EXISTS boot (start INTEGER PRIMARY KEY, end INTEGER, kind INTEGER, seen INTEGER);
+CREATE TABLE IF NOT EXISTS nap (start INTEGER PRIMARY KEY, end INTEGER NOT NULL);
 -- How the monitors were arranged on a day (JSON list of {x, y, w, h, primary}).
 CREATE TABLE IF NOT EXISTS mouse_layout (day TEXT PRIMARY KEY, screens TEXT NOT NULL);
 -- Lifetime amounts a source knows but can't date (WhatPulse totals beyond the pulses it still

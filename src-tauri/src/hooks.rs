@@ -15,6 +15,8 @@ pub struct Counts {
     pub per_app_key: HashMap<(i64, u32), u64>,
     /// Pointer heatmap: per `CELL_PX` square of the virtual desktop.
     pub per_cell: HashMap<(i32, i32), CellCounts>,
+    /// Presses per app, kind of controller and button (pads.rs).
+    pub per_pad: HashMap<(i64, u8, u8), u64>,
 }
 
 /// Heatmap squares are this many pixels on a side.
@@ -56,6 +58,9 @@ impl Counts {
         for ((app, key), n) in per_app_key {
             *self.per_app_key.entry((to(app), key)).or_default() += n;
         }
+        for ((app, kind, button), n) in std::mem::take(&mut self.per_pad) {
+            *self.per_pad.entry((to(app), kind, button)).or_default() += n;
+        }
     }
 
     pub fn merge(&mut self, other: Counts) {
@@ -71,6 +76,9 @@ impl Counts {
         }
         for (k, n) in other.per_app_key {
             *self.per_app_key.entry(k).or_default() += n;
+        }
+        for (k, n) in other.per_pad {
+            *self.per_pad.entry(k).or_default() += n;
         }
         for (k, c) in other.per_cell {
             let e = self.per_cell.entry(k).or_default();
@@ -227,6 +235,38 @@ pub fn add(keys: u32, clicks: u32, scrolls: u32, distance_px: f64, heaps: &[(Str
         let e = c.per_cell.entry(*at).or_default();
         e.clicks += n.clicks;
         e.moves += n.moves;
+    }
+}
+
+/// When a controller was last used, in milliseconds since `clock()` began. Windows doesn't call that input.
+static PAD_AT: AtomicU64 = AtomicU64::new(u64::MAX);
+
+fn clock() -> u64 {
+    static BEGAN: OnceLock<std::time::Instant> = OnceLock::new();
+    BEGAN.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// Seconds since a controller was used; a very long time if none was.
+pub fn pad_idle_secs() -> u64 {
+    match PAD_AT.load(Ordering::Relaxed) {
+        u64::MAX => u64::MAX,
+        at => clock().saturating_sub(at) / 1000,
+    }
+}
+
+/// Buttons of a controller that went down (pads.rs), and whether it is being used at all.
+pub fn pad(kind: u8, pressed: &[u8], used: bool) {
+    if used {
+        PAD_AT.store(clock(), Ordering::Relaxed);
+    }
+    if pressed.is_empty() || !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Ok(mut c) = counts().lock() {
+        let app = CURRENT_APP.load(Ordering::SeqCst); // under the lock: see State::renumber
+        for button in pressed {
+            *c.per_pad.entry((app, kind, *button)).or_default() += 1;
+        }
     }
 }
 

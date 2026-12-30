@@ -10,6 +10,7 @@ export const PAGE_KANJI: Record<string, string> = {
   input: '入力',
   rhythm: '律動',
   network: '通信',
+  uptime: '起動',
   wrapped: '年間',
   compare: '比較',
   tags: 'タグ',

@@ -131,3 +131,11 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[], everyMs = 0)
   }, [run, everyMs]);
   return { data, error, reload: run };
 }
+
+/** How long the PC has been on: "2d 4h", "3h 12m". */
+export function onFor(secs: number) {
+  const d = Math.floor(secs / 86400);
+  const h = Math.floor((secs % 86400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  return d ? t('{d}d {h}h||days and hours, short', { d, h }) : t('{h}h {m}m', { h, m: String(m).padStart(2, '0') });
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type DayView } from '../api';
 import { Button, KeyboardHeatmap, Panel, StatTile, UsageList } from '../ds/katsudo';
-import { bytes, formatCount, formatDuration, dayOnly, todayIso, useData, weekdayName } from '../lib';
+import { bytes, formatCount, formatDuration, dayOnly, onFor, todayIso, useData, weekdayName } from '../lib';
 import { bucketMax, useLive } from '../live';
 import { Hero } from '../themes/Hero';
 import type { ThemeId } from '../themes/themes';
@@ -11,21 +11,14 @@ import { openReceipt } from './Receipt';
 import { HourBars } from './Widgets';
 import { locale, num, t, tn } from '../words';
 
-/** How long the PC has been on: "2d 4h", "3h 12m". */
-function onFor(secs: number) {
-  const d = Math.floor(secs / 86400);
-  const h = Math.floor((secs % 86400) / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  return d ? t('{d}d {h}h||days and hours, short', { d, h }) : t('{h}h {m}m', { h, m: String(m).padStart(2, '0') });
-}
-
-export function Today({ theme, bootedAt }: { theme: ThemeId; bootedAt: number | null }) {
+/** `bootedAt`: when the PC came on; `asleep`: how many seconds it has slept since. */
+export function Today({ theme, bootedAt, asleep }: { theme: ThemeId; bootedAt: number | null; asleep: number }) {
   const day = todayIso();
   const { data, error } = useData(() => api.day(day), [day], 10000);
   const keys = useData(() => api.keys(day, day), [day], 15000);
   if (error) return <div className="page"><p className="error">{error}</p></div>;
   if (!data) return <Opening />;
-  return <TodayBody data={data} theme={theme} keys={keys.data} bootedAt={bootedAt} />;
+  return <TodayBody data={data} theme={theme} keys={keys.data} bootedAt={bootedAt} asleep={asleep} />;
 }
 
 /** A slow start shouldn't look like an empty day: after a short wait, a quiet line says today is still opening. */
@@ -38,7 +31,7 @@ function Opening() {
   return <div className="page">{late && <p className="text-body muted" role="status">{t('Opening today…')}</p>}</div>;
 }
 
-function TodayBody({ data, theme, keys, bootedAt }: { data: DayView; theme: ThemeId; keys: Record<string, number> | null; bootedAt: number | null }) {
+function TodayBody({ data, theme, keys, bootedAt, asleep }: { data: DayView; theme: ThemeId; keys: Record<string, number> | null; bootedAt: number | null; asleep: number }) {
   const { live, history } = useLive();
   const sum = data.totals;
   // Live counters are exact (stored + not yet stored); the day view refreshes every 10 s.
@@ -74,9 +67,9 @@ function TodayBody({ data, theme, keys, bootedAt }: { data: DayView; theme: Them
         <StatTile label={data.flow.now ? `${t('In flow')} · ${data.flow.now.label}` : `${t('Flow')}${data.flow.sessions.length ? ` · ${tn('{n} sessions', data.flow.sessions.length)}` : ''}`}
           icon="star" tone="lime" value={formatDuration(data.flow.week[6] ?? 0)} data={data.flow.week}
           unit={data.flow.now ? t('now {time}', { time: formatDuration(data.flow.now.end - data.flow.now.start) }) : undefined} />
-        {/* Today's hours as before; the label adds how long Windows has been on since it last started. */}
-        <div className="uptime-tile" data-hint={bootedAt ? t('Windows last started {when}. With Fast Startup on, Shut down keeps counting; Restart starts it again.', { when: new Date(bootedAt * 1000).toLocaleString(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : undefined}>
-          <StatTile label={bootedAt ? `${t('Uptime')} · ${t('PC on {time}', { time: onFor(Date.now() / 1000 - bootedAt) })}` : t('Uptime')} icon="clock" tone="sky"
+        {/* Today's hours as before; the label adds how long the PC has been on since it last came on, without the time asleep. */}
+        <div className="uptime-tile" data-hint={bootedAt ? t('On since {when}. Shutting down, restarting or hibernating ends it, sleep doesn\'t.', { when: new Date(bootedAt * 1000).toLocaleString(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : undefined}>
+          <StatTile label={bootedAt ? `${t('Uptime')} · ${t('PC on {time}', { time: onFor(Date.now() / 1000 - bootedAt - asleep) })}` : t('Uptime')} icon="clock" tone="sky"
             value={num(sum.uptime_ms / 3_600_000, 1)} unit={t('h||hours')} data={series((d) => d.uptime_ms)} />
         </div>
       </div>

@@ -74,6 +74,12 @@ export interface Update { current: string; latest: string; newer: boolean; url: 
 export interface Pc { device: string; name: string; first_day: string | null; last_day: string | null; imported_at: number | null }
 export interface Pcs { this: Pc; others: Pc[]; sync_dir: string | null; last_sync: number | null }
 export interface AppKeys { app_id: number; name: string; total: number; keys: Record<string, number> }
+/** Presses per controller button in one app, by kind: 0 Xbox, 1 PlayStation, 2 any other. */
+export interface AppPads { app_id: number; name: string; total: number; kinds: Record<string, Record<string, number>> }
+/** One uptime; no end while it lasts. kind: 0 full start, 1 Fast Startup, 2 out of hibernation. */
+export interface Run { start: number; end: number | null; on_secs: number; asleep_secs: number; kind: number | null }
+export interface Streak { days: number; from: string | null; to: string | null }
+export interface UptimeView { now: Run | null; longest: Run | null; shortest: Run | null; runs: Run[]; starts: number; streak: Streak; best: Streak; spread: boolean }
 export interface RangeView { days: DaySummary[]; apps: AppTotal[] }
 /** A daily target ("goal": at least) or cap ("limit": at most) for an app or a tag. */
 export interface Goal { id: number; kind: 'app' | 'tag'; target: number; mode: 'goal' | 'limit'; minutes: number }
@@ -99,7 +105,9 @@ export interface Status {
   sources: SourceInfo[];
   version: string;
   /** When Windows last started (Unix seconds). */
+  /** When the PC came on, and how long it has slept since. */
   booted_at: number | null;
+  asleep_secs: number;
   /** A newer version a check found. */
   update: string | null;
 }
@@ -305,6 +313,8 @@ export const api = {
   days: (from: string, to: string) => invoke<DaySummary[]>('get_days', { from, to }),
   keys: (from: string, to: string) => invoke<Record<string, number>>('get_keys', { from, to }),
   appKeys: (from: string, to: string) => invoke<AppKeys[]>('get_app_keys', { from, to }),
+  pads: (from: string, to: string) => invoke<AppPads[]>('get_pads', { from, to }),
+  uptime: () => invoke<UptimeView>('get_uptime'),
   pcs: () => invoke<Pcs>('get_pcs'),
   exportPc: (path: string) => invoke<void>('export_pc', { path }),
   removePc: (device: string) => invoke<void>('remove_pc', { device }),

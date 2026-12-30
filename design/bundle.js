@@ -67,6 +67,7 @@
     star: [['path', { d: 'M8 1.8l1.9 4 4.3.5-3.2 2.9.9 4.3L8 11.3l-3.9 2.2.9-4.3L1.8 6.3l4.3-.5z' }]],
     rhythm: [['path', { d: 'M1.5 9h2l1.5-4 2.5 8 2-9 2 7 1-2h2' }]],
     flag: [['path', { d: 'M3.5 14.5V2M3.5 2.5h9l-2 3 2 3h-9' }]],
+    power: [['path', { d: 'M8 1.5V8M4.6 3.9a5.5 5.5 0 1 0 6.8 0' }]],
     dot: [['rect', { x: 5, y: 5, width: 6, height: 6, fill: 'currentColor', stroke: 'none' }]]
   };
   function Icon(p) {
@@ -347,7 +348,7 @@
     return h('ol', { className: cx('kt-usage', p.className) }, items.map(function (it, i) {
       var tone = it.tone || 'amber';
       return h('li', { key: i, className: 'kt-usage-row' },
-        h('span', { className: 'kt-usage-chip kt-fill-' + tone, 'aria-hidden': true }, (it.name || '?').charAt(0).toUpperCase()),
+        h('span', { className: 'kt-usage-chip kt-fill-' + tone, 'aria-hidden': true }, it.icon ? h(Icon, { name: it.icon }) : (it.name || '?').charAt(0).toUpperCase()),
         h('span', { className: 'kt-usage-name' },
           h('span', { className: 'kt-usage-title' }, it.name),
           it.meta ? h('span', { className: 'kt-usage-meta' }, it.meta) : null),

@@ -211,7 +211,10 @@ while day <= TODAY:
     if first:
         for hr in range(first.hour, min(24, last.hour + 1)):
             net[(ds, hr)] = (int(rng.lognormvariate(19.5, 1.1)), int(rng.lognormvariate(17.5, 1.2)))
-            up[(ds, hr)] = 3_600_000
+        t = first  # on past midnight too
+        while t < last:
+            up[(t.date().isoformat(), t.hour)] = 3_600_000
+            t = min(last, t.replace(minute=0, second=0) + dt.timedelta(hours=1))
         layout.append((ds, json.dumps(SCREENS)))
     day += dt.timedelta(days=1)
 
@@ -224,5 +227,34 @@ db.executemany("INSERT INTO uptime_hour VALUES (?, ?, 1, ?)", [(d, h, v) for (d,
 db.executemany("INSERT INTO mouse_cell VALUES (?, 1, ?, ?, ?, ?)", [(d, x, y, *v) for (d, x, y), v in cells.items()])
 db.executemany("INSERT INTO mouse_layout VALUES (?, ?)", layout)
 db.executemany("INSERT INTO rhythm_session (app_id, start, end, keys, peak_kps, best_stream, streams, series) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", sessions)
+# A generator of its own, so everything above stays as it was before these were added.
+more = random.Random(1983)
+# When the PC was on: mostly switched off at night, now and then left on and asleep, once cut off.
+spans = sorted((a, b) for kind, a, b, *_ in segments if kind == 0)
+nights = {}
+for a, b in spans:
+    nights.setdefault(dt.date.fromtimestamp(a), []).append((a, b))
+boots, naps = [], []
+for ds, day_spans in sorted(nights.items()):
+    a, b = day_spans[0][0] - 240, day_spans[-1][1] + 420
+    if boots and more.random() < 0.18 and a - boots[-1][1] < 14 * 3600:
+        naps.append((boots[-1][1], a))
+        boots[-1][1] = b
+    else:
+        boots.append([a, b, 0 if more.random() < 0.2 else 1])
+now = int(dt.datetime.now().timestamp())
+db.executemany("INSERT INTO boot VALUES (?, ?, ?, ?)", [(a, None if i == len(boots) - 1 else b, k, min(b, now)) for i, (a, b, k) in enumerate(boots)])
+db.executemany("INSERT INTO nap VALUES (?, ?)", naps)
+# Two games with a controller. Kinds as in pads.rs: 0 Xbox, 1 PlayStation, 2 any other.
+XBOX = {"a": 30, "rt": 24, "x": 14, "lt": 12, "b": 9, "rb": 7, "y": 6, "lb": 5, "up": 2, "down": 2, "left": 3, "right": 3, "ls": 2, "rs": 1, "start": 1, "back": 0.4}
+PLAYSTATION = {**XBOX, "a": 22, "x": 26, "touch": 1.5, "guide": 0.3, "mute": 0.1}
+pads = {}
+for (ds, h, app), row in sorted(input_hour.items()):
+    for key, kind, mix in (("factorio.exe", 0, XBOX), ("steam.exe", 1, PLAYSTATION), ("steam.exe", 2, {f"n{i}": 12 / i for i in range(1, 11)} | {"up": 1, "down": 1, "left": 2, "right": 2})):
+        if app == app_id[key] and h >= 18:
+            for b, w in mix.items():
+                k = (ds, 1, app, kind, b)
+                pads[k] = pads.get(k, 0) + int(row[1] * w * (0.02 if kind == 2 else 0.015) * more.uniform(0.7, 1.3))
+db.executemany("INSERT INTO pad_day VALUES (?, ?, ?, ?, ?, ?)", [(*k, n) for k, n in pads.items() if n])
 db.commit()
 print(f"{OUT}: {len(segments):,} segments, {sum(v[0] for v in input_hour.values()):,} keys, {len(sessions)} osu! sessions, {START} to {TODAY}")

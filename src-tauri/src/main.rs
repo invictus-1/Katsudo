@@ -13,6 +13,7 @@ mod import;
 mod keys;
 mod queries;
 mod overlay;
+mod pads;
 mod private;
 mod problem_list;
 mod problems;
@@ -22,6 +23,7 @@ mod session;
 mod tags;
 mod wrapped;
 mod tracker;
+mod uptime;
 mod trouble;
 mod updates;
 mod win;
@@ -380,6 +382,30 @@ fn get_app_keys(state: State<AppState>, from: String, to: String) -> CmdResult<V
     queries::app_keys(&conn, &from, &to).map_err(err)
 }
 
+/// Presses per controller button, for each app.
+#[tauri::command]
+fn get_pads(state: State<AppState>, from: String, to: String) -> CmdResult<Vec<queries::AppPads>> {
+    let conn = state.0.read.lock().map_err(err)?;
+    queries::app_pads(&conn, &from, &to).map_err(err)
+}
+
+/// Every uptime known, and the days in a row.
+#[tauri::command]
+async fn get_uptime(state: State<'_, AppState>) -> CmdResult<uptime::Uptime> {
+    let s = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<uptime::Uptime> {
+        // A made-up history says nothing about this PC. An import can hold the database: what is known will do.
+        if s.control.running.load(Ordering::SeqCst) {
+            let _ = uptime::sync(&s.write);
+        }
+        let conn = s.read.lock().unwrap_or_else(|e| e.into_inner());
+        uptime::view(&conn, db::now_secs())
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
+}
+
 #[tauri::command]
 fn get_keys(state: State<AppState>, from: String, to: String) -> CmdResult<HashMap<String, i64>> {
     let conn = state.0.read.lock().map_err(err)?;
@@ -473,7 +499,9 @@ struct Status {
     sources: Vec<SourceInfo>,
     version: String,
     /// When Windows last started (Unix seconds).
+    /// When the PC came on, and how long it has slept since.
     booted_at: Option<i64>,
+    asleep_secs: i64,
     /// A newer version a check found.
     update: Option<String>,
 }
@@ -503,6 +531,7 @@ fn get_status(app: AppHandle, state: State<AppState>) -> CmdResult<Status> {
             .collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(err)?;
+    let on = uptime::on_since(&conn, db::now_secs()).map_err(err)?;
     Ok(Status {
         today: db::today(),
         tracking: !paused,
@@ -517,7 +546,8 @@ fn get_status(app: AppHandle, state: State<AppState>) -> CmdResult<Status> {
         last_backup: backup::list(&s.data_dir).into_iter().find(|b| !b.kind.starts_with("synced")),
         sources,
         version: app.package_info().version.to_string(),
-        booted_at: win::booted_at(),
+        booted_at: on.map(|o| o.0).or_else(win::booted_at),
+        asleep_secs: on.map_or(0, |o| o.1),
         update: updates::AVAILABLE.lock().unwrap().clone(),
     })
 }
@@ -1251,7 +1281,7 @@ async fn remove_pc(state: State<'_, AppState>, device: String) -> CmdResult<()> 
             let tx = conn.unchecked_transaction()?;
             let ids: Vec<i64> = tx.prepare("SELECT id FROM source WHERE device = ?1 AND kind = ?2")?.query_map(params![device, import::katsudo::KIND], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             for id in ids {
-                for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session"] {
+                for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session", "pad_day"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE source = ?1"), [id])?;
                 }
                 tx.execute("DELETE FROM source WHERE id = ?1", [id])?;
@@ -2490,6 +2520,8 @@ fn main() {
                     hooks::ENABLED.store(false, Ordering::SeqCst);
                 }
                 hooks::start();
+                pads::start();
+                uptime::start(write.clone());
                 hooks::start_kps_sampler();
                 // Started as administrator, Katsudō sees it all itself.
                 if std::env::var_os("KATSUDO_DATA_DIR").is_none() && !elevation::is_elevated() {
@@ -2599,6 +2631,8 @@ fn main() {
             tag_report,
             flow_report,
             get_app_keys,
+            get_pads,
+            get_uptime,
             get_launch,
             take_settings_request,
             get_pcs,

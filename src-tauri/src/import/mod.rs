@@ -195,7 +195,7 @@ pub fn replace_source(tx: &Connection, kind: &str, label: &str, path: &str) -> R
         .query_map([kind], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in old {
-        for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session"] {
+        for table in ["segment", "input_hour", "key_day", "net_hour", "uptime_hour", "undated", "mouse_cell", "rhythm_session", "pad_day"] {
             tx.execute(&format!("DELETE FROM {table} WHERE source = ?1"), [id])?;
         }
         tx.execute("DELETE FROM source WHERE id = ?1", [id])?;

@@ -73,6 +73,30 @@ const after = await a.js(`(async () => {
 ok('the day before has no numbers of today while it loads', after.moved && !after.numbers, JSON.stringify(after));
 ok('then its own', await a.until("!!document.querySelector('.page-head p')"));
 
+const picture = async (name) => fs.writeFileSync(path.join(work, `${name}.png`), Buffer.from((await a.send('Page.captureScreenshot')).data, 'base64'));
+await a.go('Uptime');
+ok('Uptime shows its five numbers', await a.until("document.querySelectorAll('.uptime-tile').length === 5"));
+const tiles = await a.js("[...document.querySelectorAll('.uptime-tile')].map((t) => t.innerText.replace(/\\s+/g, ' '))");
+ok('each of them known', tiles.every((t) => /\d/.test(t)), JSON.stringify(tiles));
+ok('and the last starts', await a.until("document.querySelector('.split').innerText.includes('Fast Startup') && document.querySelector('.split').innerText.includes('Full start')"));
+await a.until("document.querySelector('.split svg, .split .kt-cal')");
+await wait(300);
+await picture('uptime');
+
+await a.go('Input');
+ok('Input has the controller', await a.until("document.querySelector('.pad, .pad-list')"));
+const pads = "[...document.querySelectorAll('.kt-panel')].find((p) => p.querySelector('[aria-label=\"Controller in one app\"]'))";
+const kind = (name) => a.js(`[...${pads}.querySelectorAll('button')].find((b) => b.textContent.trim() === '${name}')?.click(); 1`);
+await a.js("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Month')?.click(); 1");
+await wait(500);
+for (const [name, there, hint] of [['Xbox', ".pad [data-hint^='LT ·']", 'LT'], ['PlayStation', ".pad [data-hint^='Cross ·']", 'Cross'], ['Other', '.pad-list li', 'numbers']]) {
+  await kind(name);
+  ok(`a controller of kind ${name}: ${hint}`, await a.until(`document.querySelector("${there}")`));
+  await a.js(`${pads}.scrollIntoView({ block: 'center' }); 1`);
+  await wait(300);
+  await picture(`controller ${name}`);
+}
+
 await a.go('Settings');
 const button = "document.querySelector('.never-list .kt-switch-track')";
 ok('the browser of the history is offered', await a.until(`!!${button}`) && await a.js("document.querySelector('.never-list').innerText.includes('Firefox')"));

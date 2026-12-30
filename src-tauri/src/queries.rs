@@ -388,6 +388,31 @@ pub fn app_keys(conn: &Connection, from: &str, to: &str) -> Result<Vec<AppKeys>>
     Ok(out)
 }
 
+/// Presses per controller button for one app over a range, by kind of controller (see pads.rs).
+#[derive(Serialize)]
+pub struct AppPads {
+    pub app_id: i64,
+    /// Empty if nobody knows which app it was.
+    pub name: String,
+    pub total: i64,
+    pub kinds: HashMap<i64, HashMap<String, i64>>,
+}
+
+pub fn app_pads(conn: &Connection, from: &str, to: &str) -> Result<Vec<AppPads>> {
+    let mut by_app: HashMap<i64, AppPads> = HashMap::new();
+    let mut stmt = conn.prepare_cached("SELECT app_id, kind, button, SUM(count) FROM pad_day WHERE day BETWEEN ?1 AND ?2 GROUP BY app_id, kind, button")?;
+    for row in stmt.query_map(params![from, to], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))? {
+        let (app_id, kind, button, n) = row?;
+        let a = by_app.entry(app_id).or_insert_with(|| AppPads { app_id, name: String::new(), total: 0, kinds: HashMap::new() });
+        a.total += n;
+        *a.kinds.entry(kind).or_default().entry(button).or_default() += n;
+    }
+    let names = app_names(conn, by_app.keys().copied())?;
+    let mut out: Vec<AppPads> = by_app.into_values().map(|a| AppPads { name: names.get(&a.app_id).cloned().unwrap_or_default(), ..a }).collect();
+    out.sort_by(|a, b| b.total.cmp(&a.total).then(a.app_id.cmp(&b.app_id)));
+    Ok(out)
+}
+
 /// Keys and clicks stored for one day, with source precedence.
 pub fn input_totals(conn: &Connection, day: &str) -> Result<(i64, i64)> {
     let mut stmt = conn.prepare_cached(

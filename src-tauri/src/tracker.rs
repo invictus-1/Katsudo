@@ -451,6 +451,7 @@ impl State {
         let apps: HashSet<i64> = self.unsaved().filter_map(|s| if s.lane == LANE_APP { Some(s.ref_id) } else { s.app_id })
             .chain(self.pending.counts.per_app.keys().copied())
             .chain(self.pending.counts.per_app_key.keys().map(|(app, _)| *app))
+            .chain(self.pending.counts.per_pad.keys().map(|(app, ..)| *app))
             .collect();
         // The snapshot's own settings count from here on, titles included.
         let keep_titles = control.track_titles.load(Ordering::Relaxed);
@@ -626,7 +627,8 @@ fn run(mut st: State, write: Arc<Mutex<Connection>>, control: Arc<Control>, fron
         let mut title_text = None;
         let mut active = false;
         let mut game = 0i64;
-        let idle = if paused { 0 } else { win::idle_secs() };
+        // Windows doesn't count a controller as input, Katsudō does.
+        let idle = if paused { 0 } else { win::idle_secs().min(hooks::pad_idle_secs()) };
         let threshold = control.idle_threshold_secs.load(Ordering::Relaxed);
         let was_private = st.private_active;
         st.private_tick(now, gap, private, idle < threshold && !listed);
@@ -775,6 +777,9 @@ fn save(conn: &Connection, control: &Control, st: &mut State, now: i64) -> anyho
     // Seqlock: readers of "database + unflushed" retry while this is odd.
     hooks::FLUSH_SEQ.fetch_add(1, Ordering::SeqCst);
     let done = st.renumber(conn, control).and_then(|_| flush(conn, &st.pending, now));
+    if !control.is_paused(now) {
+        let _ = crate::uptime::still_on(conn, now);
+    }
     if done.is_ok() {
         let (k, c) = st.pending.counts.per_app.values().fold((0, 0), |(k, c), a| (k + a.keys, c + a.clicks));
         hooks::UNFLUSHED_KEYS.fetch_sub(k as i64, Ordering::SeqCst);
@@ -899,6 +904,13 @@ fn flush(conn: &Connection, p: &Pending, now: i64) -> anyhow::Result<()> {
                 app_key.execute(params![day, app, name, *n as i64])?;
             }
         }
+        let mut pad = tx.prepare_cached(
+            "INSERT INTO pad_day (day, source, app_id, kind, button, count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (day, source, app_id, kind, button) DO UPDATE SET count = count + excluded.count",
+        )?;
+        for ((app, kind, button), n) in &p.counts.per_pad {
+            pad.execute(params![day, NATIVE_SOURCE, app, kind, crate::pads::name(*button), *n as i64])?;
+        }
         if !p.counts.per_cell.is_empty() {
             let mut cell = tx.prepare_cached(
                 "INSERT INTO mouse_cell (day, source, x, y, clicks, moves) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -974,6 +986,7 @@ mod tests {
         st.pending.counts.per_app.insert(two, hooks::AppCounts { keys: 7, ..Default::default() });
         st.pending.counts.per_app.insert(0, hooks::AppCounts { keys: 1, ..Default::default() });
         st.pending.counts.per_app_key.insert((two, 0x41), 7);
+        st.pending.counts.per_pad.insert((two, crate::pads::XBOX, 0), 9);
 
         let control = Control::from_settings(&after);
         st.renumber(&after, &control).unwrap();
@@ -994,6 +1007,7 @@ mod tests {
         assert_eq!(all("SELECT ref || ' ' || start || ' ' || end FROM segment WHERE lane = 0"), ["1 100 300"]);
         assert_eq!(all("SELECT COALESCE(a.name, '?') || ' ' || i.keys FROM input_hour i LEFT JOIN app a ON a.id = i.app_id ORDER BY i.keys"), ["? 1", "one.exe 5", "Mine 7"]);
         assert_eq!(all("SELECT a.key || ' ' || k.count FROM key_app_day k JOIN app a ON a.id = k.app_id"), ["two.exe 7"]);
+        assert_eq!(all("SELECT a.key || ' ' || p.button || ' ' || p.count FROM pad_day p JOIN app a ON a.id = p.app_id"), ["two.exe a 9"]);
         assert!(all("SELECT key FROM app WHERE key = 'unused.exe'").is_empty(), "only what is needed is added");
         assert!(st.app_ids.contains_key("two.exe") && !st.app_ids.contains_key("unused.exe"));
     }
@@ -1184,7 +1198,7 @@ mod tests {
         let more = Pending { private_seconds: 3, ..Pending::default() };
         flush(&c, &more, 109)?;
         assert_eq!(private_total(&c), 9);
-        for table in ["app", "title", "segment", "input_hour", "key_day", "key_app_day", "mouse_cell", "rhythm_session", "net_hour", "uptime_hour"] {
+        for table in ["app", "title", "segment", "input_hour", "key_day", "key_app_day", "mouse_cell", "rhythm_session", "net_hour", "uptime_hour", "pad_day"] {
             let rows: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
             assert_eq!(rows, 0, "{table}");
         }
@@ -1224,10 +1238,13 @@ mod tests {
             start_with(State { last_net: win::net_totals().unwrap_or_default(), ..State::default() }, write.clone(), control.clone(), front);
             std::thread::sleep(Duration::from_millis(3500));
             assert!(!hooks::ENABLED.load(Ordering::SeqCst) && hooks::CURRENT_APP.load(Ordering::SeqCst) == 0, "no key or click counts");
+            hooks::pad(crate::pads::XBOX, &[0], true);
             assert!(control.live.lock().unwrap().open.is_empty());
             *FRONT.lock().unwrap() = "editor.exe";
             std::thread::sleep(Duration::from_millis(3000));
             assert!(hooks::ENABLED.load(Ordering::SeqCst), "the editor counts");
+            assert!(hooks::pad_idle_secs() < 60, "a controller was used, wherever that was");
+            hooks::pad(crate::pads::XBOX, &[0, 3], true);
             *FRONT.lock().unwrap() = "opera.exe";
             std::thread::sleep(Duration::from_millis(2500));
             control.finish();
@@ -1242,6 +1259,8 @@ mod tests {
             }
             assert_eq!(private_total(&c), 0, "not as private time either");
             assert_eq!(one("SELECT COUNT(*) FROM net_hour"), 0, "nor what it downloaded");
+            assert_eq!(one("SELECT COUNT(*) FROM pad_day p JOIN app a ON a.id = p.app_id WHERE a.key = 'editor.exe' AND p.count = 1"), 2, "a controller's buttons too");
+            assert_eq!(one("SELECT SUM(count) FROM pad_day"), 2);
             assert!(one("SELECT COALESCE(SUM(ms), 0) FROM uptime_hour") <= 4000);
         }
     }
