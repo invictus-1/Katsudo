@@ -290,6 +290,13 @@ pub fn is_press(vk: u32, time: u32) -> bool {
     !(was_held && last_vk == vk && gap < REPEAT_GAP_MS)
 }
 
+/// On layouts with AltGr, Windows sends a left Ctrl of its own before every right Alt, at each repeat too. Nobody
+/// pressed it, and the two taking turns would look like presses for as long as AltGr is held. Its scan code gives it
+/// away: 0x1D is the real key's.
+pub fn is_altgr_ctrl(vk: u32, scan: u32) -> bool {
+    vk == 0xA2 && scan == 0x21D
+}
+
 /// The key's number in the counts: its virtual key, numpad twins told apart.
 pub fn key_id(vk: u32, extended: bool) -> u32 {
     if crate::keys::numpad_twin(vk, extended) { vk | crate::keys::NUMPAD_FLAG } else { vk }
@@ -338,6 +345,7 @@ mod imp {
             let vk = (kb.vkCode & 0xff) as usize;
             let injected = kb.flags.0 & LLKHF_INJECTED.0 != 0 && !COUNT_INJECTED.load(Ordering::Relaxed);
             match wparam.0 as u32 {
+                _ if is_altgr_ctrl(kb.vkCode, kb.scanCode) => {}
                 // Releases are tracked even while paused, so no key is left marked as held.
                 WM_KEYUP | WM_SYSKEYUP => released(vk as u32),
                 WM_KEYDOWN | WM_SYSKEYDOWN if ENABLED.load(Ordering::Relaxed) => {
@@ -509,10 +517,11 @@ mod imp {
 
     /// Auto-repeat counts once, and a key whose release went unseen still counts next time.
     pub fn selftest_held() -> String {
-        let send = |msg: u32, vk: u32, time: u32| {
-            let ev = KBDLLHOOKSTRUCT { vkCode: vk, time, ..Default::default() };
+        let scanned = |msg: u32, vk: u32, scan: u32, time: u32| {
+            let ev = KBDLLHOOKSTRUCT { vkCode: vk, scanCode: scan, time, ..Default::default() };
             unsafe { keyboard_proc(0, WPARAM(msg as usize), LPARAM(&ev as *const _ as isize)) };
         };
+        let send = |msg: u32, vk: u32, time: u32| scanned(msg, vk, 0, time);
         let k0 = KEYS_TOTAL.load(Ordering::SeqCst);
         let mut checks = Vec::new();
         let mut expect = |label: &str, want: u64, f: &dyn Fn()| {
@@ -543,6 +552,27 @@ mod imp {
             send(WM_KEYDOWN, 0x09, 45_000);
             send(WM_KEYUP, 0x09, 45_100);
         });
+        // AltGr held for a second and a half: Windows' own left Ctrl comes with every repeat. One key was pressed.
+        expect("AltGr", 1, &|| {
+            for i in 0..40 {
+                let t = 50_000 + if i == 0 { 0 } else { 500 + i * 33 };
+                scanned(WM_KEYDOWN, 0xA2, 0x21D, t);
+                scanned(WM_SYSKEYDOWN, 0xA5, 0x38, t);
+            }
+            scanned(WM_KEYUP, 0xA2, 0x21D, 52_000);
+            scanned(WM_KEYUP, 0xA5, 0x38, 52_000);
+        });
+        // The real left Ctrl counts, and stays held while AltGr comes and goes.
+        expect("Ctrl and AltGr", 2, &|| {
+            scanned(WM_KEYDOWN, 0xA2, 0x1D, 60_000);
+            scanned(WM_KEYDOWN, 0xA2, 0x21D, 60_100);
+            scanned(WM_SYSKEYDOWN, 0xA5, 0x38, 60_100);
+            scanned(WM_KEYUP, 0xA2, 0x21D, 60_200);
+            scanned(WM_KEYUP, 0xA5, 0x38, 60_200);
+        });
+        let ctrl = HELD[0xA2].load(Ordering::Relaxed);
+        released(0xA2);
+        checks.push((ctrl, format!("Ctrl still held {ctrl}")));
         let _ = take();
         UNFLUSHED_KEYS.fetch_sub((KEYS_TOTAL.load(Ordering::SeqCst) - k0) as i64, Ordering::SeqCst);
         let ok = checks.iter().all(|(ok, _)| *ok);

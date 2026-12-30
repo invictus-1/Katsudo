@@ -312,6 +312,7 @@ mod imp {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
             let vk = kb.vkCode & 0xff;
             match wparam.0 as u32 {
+                _ if hooks::is_altgr_ctrl(kb.vkCode, kb.scanCode) => {}
                 WM_KEYUP | WM_SYSKEYUP => hooks::released(vk),
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     let made_up = kb.flags.0 & LLKHF_INJECTED.0 != 0 && !COUNT_INJECTED.load(Relaxed);

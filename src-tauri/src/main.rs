@@ -2373,9 +2373,11 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("selftest") {
         // `katsudo selftest`: the input counter under rhythm-game and flat-out load.
-        println!("{}", hooks::selftest(1_000_000));
-        println!("{}", hooks::selftest_held());
-        println!("{}", hooks::selftest_renew());
+        let said = [hooks::selftest(1_000_000), hooks::selftest_held(), hooks::selftest_renew()];
+        said.iter().for_each(|s| println!("{s}"));
+        if said.iter().any(|s| s.starts_with("FAIL")) {
+            std::process::exit(1);
+        }
         hooks::start_kps_sampler();
         for (rate, secs) in [(60u64, 3u64), (250, 2), (1000, 2)] {
             hooks::PEAK_KPS.store(0, Ordering::SeqCst);
